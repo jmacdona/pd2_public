@@ -195,7 +195,7 @@ int main( int argc, char *argv[] ) {
 			const string ca_pot_str = PRODART::ENV::get_option_value<bool>("loop_model:seq_dep") ? string("ca_seq_dep_default") : string("ca_default");
 
 
-			PROTOCOLS::LOOP::remodel_loops_multi_filtered(in_pdb,
+			if (!PROTOCOLS::LOOP::remodel_loops_multi_filtered(in_pdb,
 					res->get_internal_residue_index(),
 					rtVec,
 					overwrite, //4,
@@ -208,7 +208,9 @@ int main( int argc, char *argv[] ) {
 					output_pdb_file,
 					PRODART::ENV::get_option_value<bool>("loop_model:renumber"),
 					ENV::get_option_value<unsigned long>("loop_model:bb_min_steps"),
-					ca_pot_str);
+					ca_pot_str)){
+				return -1;
+			}
 
 			/*
 			bb_pose_meta_shared_ptr bb_meta = POSE::META::new_bb_pose_meta(in_pdb);
@@ -258,7 +260,7 @@ int main( int argc, char *argv[] ) {
 
 			const string ca_pot_str = PRODART::ENV::get_option_value<bool>("loop_model:seq_dep") ? string("ca_seq_dep_default") : string("ca_default");
 
-			PROTOCOLS::LOOP::remodel_loops_multi_filtered(in_pdb,
+			if (!PROTOCOLS::LOOP::remodel_loops_multi_filtered(in_pdb,
 					res->get_internal_residue_index(),
 					rtVec,
 					overwrite, //4,
@@ -273,7 +275,9 @@ int main( int argc, char *argv[] ) {
 					ENV::get_option_value<unsigned long>("loop_model:bb_min_steps"),
 					ca_pot_str,
 					"bb_min_default",
-					!PRODART::ENV::get_option_value<bool>("loop_model:filter_loops"));
+					!PRODART::ENV::get_option_value<bool>("loop_model:filter_loops"))){
+				return -1;
+			}
 
 			/*
 			bb_pose_meta_shared_ptr bb_meta = POSE::META::new_bb_pose_meta(in_pdb);
@@ -328,7 +332,7 @@ int main( int argc, char *argv[] ) {
 
 			const string ca_pot_str = PRODART::ENV::get_option_value<bool>("loop_model:seq_dep") ? string("ca_seq_dep_default") : string("ca_default");
 
-			PROTOCOLS::LOOP::remodel_loops_multi_filtered(in_pdb,
+			if (!PROTOCOLS::LOOP::remodel_loops_multi_filtered(in_pdb,
 					res->get_internal_residue_index() + 1,
 					rtVec,
 					overwrite - 2, //4,
@@ -343,7 +347,9 @@ int main( int argc, char *argv[] ) {
 					ENV::get_option_value<unsigned long>("loop_model:bb_min_steps"),
 					ca_pot_str,
 					"bb_min_default",
-					!PRODART::ENV::get_option_value<bool>("loop_model:filter_loops"));
+					!PRODART::ENV::get_option_value<bool>("loop_model:filter_loops"))){
+				return -1;
+			}
 
 			/*
 			bb_pose_meta_shared_ptr bb_meta = POSE::META::new_bb_pose_meta(in_pdb);
@@ -393,7 +399,7 @@ int main( int argc, char *argv[] ) {
 
 			const string ca_pot_str = "ca_bond_bump";//PRODART::ENV::get_option_value<bool>("loop_model:seq_dep") ? string("ca_seq_dep_default") : string("ca_default");
 
-			PROTOCOLS::LOOP::remodel_loops_multi_filtered(in_pdb,
+			if (!PROTOCOLS::LOOP::remodel_loops_multi_filtered(in_pdb,
 					res->get_internal_residue_index(),
 					rtVec,
 					overwrite, //4,
@@ -408,7 +414,9 @@ int main( int argc, char *argv[] ) {
 					ENV::get_option_value<unsigned long>("loop_model:bb_min_steps"),
 					ca_pot_str,
 					"bb_min_default",
-					!PRODART::ENV::get_option_value<bool>("loop_model:filter_loops"));
+					!PRODART::ENV::get_option_value<bool>("loop_model:filter_loops"))){
+				return -1;
+			}
 
 			/*
 			bb_pose_meta_shared_ptr bb_meta = POSE::META::new_bb_pose_meta(in_pdb);
@@ -463,7 +471,7 @@ int main( int argc, char *argv[] ) {
 
 			const string ca_pot_str = "ca_bond_bump";//PRODART::ENV::get_option_value<bool>("loop_model:seq_dep") ? string("ca_seq_dep_default") : string("ca_default");
 
-			PROTOCOLS::LOOP::remodel_loops_multi_filtered(in_pdb,
+			if (!PROTOCOLS::LOOP::remodel_loops_multi_filtered(in_pdb,
 					res->get_internal_residue_index(),
 					rtVec,
 					overwrite-2, //4,
@@ -478,7 +486,9 @@ int main( int argc, char *argv[] ) {
 					ENV::get_option_value<unsigned long>("loop_model:bb_min_steps"),
 					ca_pot_str,
 					"bb_min_default",
-					!PRODART::ENV::get_option_value<bool>("loop_model:filter_loops"));
+					!PRODART::ENV::get_option_value<bool>("loop_model:filter_loops"))){
+				return -1;
+			}
 
 			/*
 			bb_pose_meta_shared_ptr bb_meta = POSE::META::new_bb_pose_meta(in_pdb);

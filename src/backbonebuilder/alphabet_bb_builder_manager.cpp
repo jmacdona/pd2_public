@@ -50,8 +50,18 @@ alphabet_bb_builder_manager::alphabet_bb_builder_manager() : default_even_len(6)
 	std::ifstream l6_inputdb(l6_db_path.c_str(), ios::in);
 	cout << "alphabet_bb_builder_manager: loading db" << endl;
 	alphabet_bb_builder_shared_ptr l6_ab = new_alphabet_bb_builder();
-	l6_ab->load_alphabet_pose(l6_inputdb);
-	alphabets[6] = l6_ab;
+	try {
+		if (l6_ab->load_alphabet_pose(l6_inputdb)){
+			alphabets[6] = l6_ab;
+		}
+		else {
+			cerr << "alphabet_bb_builder_manager: ERROR: could not load alphabet " << l6_db_path << endl;
+		}
+	}
+	catch (const std::exception& error){
+		cerr << "alphabet_bb_builder_manager: ERROR: could not load alphabet " << l6_db_path
+				<< " (" << error.what() << ")" << endl;
+	}
 	}
 
 	if (!this->get(default_len)){
@@ -82,11 +92,13 @@ const_alphabet_bb_builder_shared_ptr alphabet_bb_builder_manager::get(const int 
 }
 
 POSE::atom_shared_ptr_vector alphabet_bb_builder_manager::build_backbone( pose_shared_ptr pose_) const{
-	return this->get(default_len)->build_backbone(pose_);
+	const const_alphabet_bb_builder_shared_ptr builder = get(default_len);
+	return builder ? builder->build_backbone(pose_) : atom_shared_ptr_vector();
 }
 
 POSE::atom_shared_ptr_vector alphabet_bb_builder_manager::build_peptide_bonds(const int first_res, const int last_res, pose_shared_ptr pose_) const{
-	return this->get(default_even_len)->build_peptide_bonds(first_res, last_res, pose_);
+	const const_alphabet_bb_builder_shared_ptr builder = get(default_even_len);
+	return builder ? builder->build_peptide_bonds(first_res, last_res, pose_) : atom_shared_ptr_vector();
 }
 
 

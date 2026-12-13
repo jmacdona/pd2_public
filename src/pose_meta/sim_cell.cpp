@@ -185,7 +185,7 @@ void sim_cell::updatePairList(nb_ele_vector& nb_pair_list){
 
 
 void sim_cell::updatePairList_trim(nb_ele_vector& nb_pair_list,
-		const_pose_shared_ptr protein){
+		const_pose_shared_ptr){
 	//cout << "reserving\t" << lscl.size()*400 << endl;
 	const unsigned int ressize =  lscl.size()*400;
 	if (nb_pair_list.capacity() < ressize){
@@ -195,19 +195,14 @@ void sim_cell::updatePairList_trim(nb_ele_vector& nb_pair_list,
 	int_pair_vector::iterator iter;
 	//cout << "inter pairs" << endl;
 	for (iter = cell_neighbour_vec.begin(); iter != cell_neighbour_vec.end(); iter++){
-		this->addInterCellPairsToList_trim(nb_pair_list,
-				iter->first,
-				iter->second,
-				protein);
+		this->addInterCellPairsToList_trim(nb_pair_list, iter->first, iter->second);
 	}
 
 	//sim_sub_cell_vector::iterator intra_it;
 	//cout << "intra pairs" << endl;
 	const int num_cells = static_cast<int>(head.size());
 	for(int cn = 0; cn < num_cells; cn++){
-		this->addIntraCellPairsToList_trim(nb_pair_list,
-				cn,
-				protein);
+		this->addIntraCellPairsToList_trim(nb_pair_list, cn);
 	}
 
 
@@ -307,8 +302,7 @@ inline void sim_cell::addIntraCellPairsToList(nb_ele_vector& nb_pair_list, const
 
 inline void sim_cell::addInterCellPairsToList_trim(nb_ele_vector& nb_pair_list,
 		const int num_cell1,
-		const int num_cell2,
-		const_pose_shared_ptr protein){
+		const int num_cell2){
 
 	int atm_c1 = head[num_cell1];
 	int atm_c2 = head[num_cell2];
@@ -328,7 +322,8 @@ inline void sim_cell::addInterCellPairsToList_trim(nb_ele_vector& nb_pair_list,
 			const double dist_sq = (tempVec_i - tempVec_j).mod_sq();
 			const double dist = sqrt(dist_sq);
 			if (dist < this->cutoff){
-				nb_pair_element b_ele;
+				nb_pair_list.emplace_back();
+				auto& b_ele = nb_pair_list.back();
 				b_ele.atom1_ptr = this->atom_list[atm_c1];
 				b_ele.atom2_ptr = this->atom_list[atm_c2];
 				b_ele.atom1 = this->atom_list[atm_c1]->get_seq_num(); //atm_c1;
@@ -339,8 +334,6 @@ inline void sim_cell::addInterCellPairsToList_trim(nb_ele_vector& nb_pair_list,
 				b_ele.dist = dist;
 				b_ele.res_num1 = this->atom_list[atm_c1]->get_residue()->get_internal_residue_index();
 				b_ele.res_num2 = this->atom_list[atm_c2]->get_residue()->get_internal_residue_index();
-
-				nb_pair_list.push_back(b_ele);
 			}
 			atm_c2 = lscl[atm_c2];
 		}
@@ -349,8 +342,7 @@ inline void sim_cell::addInterCellPairsToList_trim(nb_ele_vector& nb_pair_list,
 }
 
 inline void sim_cell::addIntraCellPairsToList_trim(nb_ele_vector& nb_pair_list,
-		const int num_cell,
-		const_pose_shared_ptr protein){
+		const int num_cell){
 	int atm_c1 = head[num_cell];
 	while (atm_c1 != LEMPTY){
 		int atm_c2 = lscl[atm_c1];
@@ -365,7 +357,8 @@ inline void sim_cell::addIntraCellPairsToList_trim(nb_ele_vector& nb_pair_list,
 			const double dist_sq = (tempVec_i - tempVec_j).mod_sq();
 			const double dist = sqrt(dist_sq);
 			if (dist < this->cutoff){
-				nb_pair_element b_ele;
+				nb_pair_list.emplace_back();
+				auto& b_ele = nb_pair_list.back();
 				b_ele.atom1_ptr = this->atom_list[atm_c1];
 				b_ele.atom2_ptr = this->atom_list[atm_c2];
 				b_ele.atom1 = this->atom_list[atm_c1]->get_seq_num(); //atm_c1;
@@ -376,8 +369,6 @@ inline void sim_cell::addIntraCellPairsToList_trim(nb_ele_vector& nb_pair_list,
 				b_ele.dist = dist;
 				b_ele.res_num1 = this->atom_list[atm_c1]->get_residue()->get_internal_residue_index();
 				b_ele.res_num2 = this->atom_list[atm_c2]->get_residue()->get_internal_residue_index();
-
-				nb_pair_list.push_back(b_ele);
 			}
 
 			atm_c2 = lscl[atm_c2];

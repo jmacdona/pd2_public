@@ -28,7 +28,6 @@ potential_shared_ptr new_ca_hbond(){
 
 const int num_types = 4;
 const int num_bins = 20;
-const double dist_cutoff = 4.5;
 const double min_dist = 3.0;
 const double chi_min = (PI / 2.0);
 

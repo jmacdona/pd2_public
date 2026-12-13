@@ -136,6 +136,7 @@ double bb_pp_bias_correction::get_energy_with_gradient(const PRODART::POSE::META
 		potentials_energies_map& energies_map) const{
 
 	PRODART::UTILS::vector3d_vector& grad = pose_meta_->get_gradient();
+	const double weight = energies_map.get_weight(name_vector[0]);
 
 	const bb_pose_meta_shared_ptr bb_meta_dat = static_pointer_cast<bb_pose_meta, pose_meta_interface>(pose_meta_);
 	const const_pose_shared_ptr pose_ = pose_meta_->get_pose();
@@ -249,6 +250,8 @@ double bb_pp_bias_correction::get_energy_with_gradient(const PRODART::POSE::META
 			//std::cout << "OLD_NEW:\t" << old_energy << "\t" << new_energy << std::endl;
 			total_energy += new_energy;
 
+			df_dphi *= weight;
+			df_dpsi *= weight;
 			for (int i = 0; i < 4; i++){
 				grad[phi_indices[i]] += df_dphi * at_phi_grad_vecs[i];
 				grad[psi_indices[i]] += df_dpsi * at_psi_grad_vecs[i];

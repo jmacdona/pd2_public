@@ -89,7 +89,6 @@ protected:
 	void initialise_no_sim_cell();
 	bool assign_atoms_to_no_sim_cell();
 
-	void add_sep_info();
 	void add_sep_info(PRODART::POSE::META::nb_ele_vector& pair_list);
 
 	//! TODO to be done by alphabet classifier
@@ -134,11 +133,18 @@ protected:
 
 
 private:
+	bool NO_pair_list_ok() const;
+	bool ca_pair_list_complete = false;
+	bool NO_pair_list_complete = false;
+	PRODART::UTILS::vector3d_vector NO_update_state_store;
+	double NO_move_margin_sq;
 
 public:
 
 
 	void recalc_pair_lists_dists();
+	//! Checks whether distance-based refresh is safe with fixed atom eligibility.
+	bool can_reuse_pair_lists() const;
 
 
 	//! sets CA non-bonded cutoff - this is initialised through prodart_env option key "sim:ca:ca_nb_cutoff" in the constructor and this is the preferred method to change this
@@ -158,7 +164,8 @@ public:
 	}
 
 	ca_hbond_collection_shared_ptr get_hbond_collection(const_atom_shared_ptr atm) const{
-		return ca_hbond_collection_map.find(atm) != ca_hbond_collection_map.end() ? ca_hbond_collection_map.find(atm)->second : ca_hbond_collection_shared_ptr(); //ca_hbond_collection_map[atm];
+		const auto iter = ca_hbond_collection_map.find(atm);
+		return iter != ca_hbond_collection_map.end() ? iter->second : ca_hbond_collection_shared_ptr();
 	}
 
 	void inactivate_pseudo_NO();

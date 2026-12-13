@@ -76,12 +76,16 @@ protected:
 
 public:
 	bool load_alphabet_pose(std::istream & input);
+	//! Returns an empty pointer when the fragment window has no valid fit.
 	pose_shared_ptr get_best_fit_letter(const int first_res, pose_shared_ptr pose_) const;
 
 
 
 
-	//! builds all peptide bonds between carbon-alphas of first_res and last_res. Returns rebuild atoms vector
+	//! Checks whether each bond has a centered window of finite C-alpha coordinates on one chain.
+	bool can_build_peptide_bonds(const int first_res, const int last_res, const_pose_shared_ptr pose_) const;
+
+	//! Builds peptide bonds from first_res to last_res. Returns an empty vector if the range cannot be rebuilt.
 	POSE::atom_shared_ptr_vector build_peptide_bonds(const int first_res, const int last_res, pose_shared_ptr pose_) const;
 
 	//! returns rebuild atoms vector

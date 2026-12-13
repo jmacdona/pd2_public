@@ -7,6 +7,8 @@
 
 #include "bb_old_hbond.h"
 
+#include "utils/cubic_hermite.h"
+
 using namespace boost;
 using namespace PRODART::UTILS;
 using namespace PRODART;
@@ -24,6 +26,10 @@ namespace BB{
 potential_shared_ptr new_bb_old_hbond(){
 	potential_shared_ptr ptr(new bb_old_hbond());
 	return ptr;
+}
+
+potential_shared_ptr new_bb_smooth_hbond(){
+    return potential_shared_ptr(new bb_old_hbond(true));
 }
 
 const double bb_old_hbond::dist_bin_size(0.05);
@@ -45,12 +51,143 @@ const double bb_old_hbond::zero_dist_energy(20.0);
 
 const double bb_old_hbond::grad_h = 1e-8;
 
-bb_old_hbond::bb_old_hbond(){
+namespace {
+
+double hbond_angle(const vector3d& p1, const vector3d& p2, const vector3d& p3,
+                   std::array<vector3d, 3>* derivatives) {
+    const vector3d u = p1 - p2;
+    const vector3d v = p3 - p2;
+    const vector3d normal = u * v;
+    const double area = normal.mod();
+    if (derivatives && area > 0.0) {
+        const vector3d unit_normal = normal / area;
+        (*derivatives)[0] = (u * unit_normal) / u.mod_sq();
+        (*derivatives)[2] = (unit_normal * v) / v.mod_sq();
+        (*derivatives)[1] = -((*derivatives)[0] + (*derivatives)[2]);
+    }
+    return std::atan2(area, u.dot(v));
+}
+
+double hbond_torsion(const vector3d& p1, const vector3d& p2, const vector3d& p3,
+                     const vector3d& p4, std::array<vector3d, 4>* derivatives) {
+    const vector3d a = p2 - p1;
+    const vector3d b = p3 - p2;
+    const vector3d c = p4 - p3;
+    const vector3d left = a * b;
+    const vector3d right = b * c;
+    const double axis_sq = b.mod_sq();
+    const double axis = std::sqrt(axis_sq);
+    if (derivatives) {
+        const double left_sq = left.mod_sq();
+        const double right_sq = right.mod_sq();
+        if (left_sq > 0.0 && right_sq > 0.0) {
+            const vector3d first = (-axis / left_sq) * left;
+            const vector3d last = (axis / right_sq) * right;
+            const double a_parallel = a.dot(b) / axis_sq;
+            const double c_parallel = c.dot(b) / axis_sq;
+            (*derivatives)[0] = first;
+            (*derivatives)[1] = -(1.0 + a_parallel) * first + c_parallel * last;
+            (*derivatives)[2] = a_parallel * first - (1.0 + c_parallel) * last;
+            (*derivatives)[3] = last;
+        }
+    }
+    // Keep the sign at flat geometries, including either side of the periodic join.
+    return std::atan2(axis * a.dot(right), left.dot(right));
+}
+
+} // namespace
+
+struct bb_old_hbond::smooth_tables {
+    struct curve {
+        struct knot {
+            double x;
+            double value;
+            double slope = 0.0;
+        };
+
+        std::vector<knot> knots;
+        double step = 0.0;
+
+        curve() = default;
+        curve(double first, double spacing, const double_vector& values,
+              const knot& left, const knot& right, bool periodic = false) : step(spacing) {
+            knots.reserve(values.size() + 2);
+            knots.push_back(left);
+            for (std::size_t i = 0; i < values.size(); ++i) {
+                knots.push_back({first + i * step, values[i]});
+            }
+            knots.push_back(right);
+
+            // The weighted harmonic mean keeps each segment monotone
+            // while assigning the same slope to both sides of a knot.
+            for (std::size_t i = 1; i + 1 < knots.size(); ++i) {
+                const double left_width = knots[i].x - knots[i - 1].x;
+                const double right_width = knots[i + 1].x - knots[i].x;
+                const double left_secant = (knots[i].value - knots[i - 1].value) / left_width;
+                const double right_secant = (knots[i + 1].value - knots[i].value) / right_width;
+                if (left_secant * right_secant > 0.0) {
+                    const double left_weight = 2.0 * right_width + left_width;
+                    const double right_weight = right_width + 2.0 * left_width;
+                    knots[i].slope = (left_weight + right_weight)
+                        / (left_weight / left_secant + right_weight / right_secant);
+                }
+            }
+            if (periodic) {
+                knots.front().slope = knots[knots.size() - 2].slope;
+                knots.back().slope = knots[1].slope;
+            }
+        }
+
+        double evaluate(double x, double& derivative) const {
+            // The interior knots are uniform. The two extra endpoint intervals
+            // can be wider for distance or narrower for bounded angles.
+            const double bin = (x - knots[1].x) / step;
+            const std::size_t i = bin < 0.0 ? 0
+                : 1 + std::min(static_cast<std::size_t>(bin), knots.size() - 3);
+            const knot& left = knots[i];
+            const knot& right = knots[i + 1];
+            const double width = right.x - left.x;
+            return histogram_interpolation::evaluate_cubic_hermite(
+                (x - left.x) / width, width, left.value, right.value, left.slope, right.slope, derivative);
+        }
+    };
+
+    std::array<curve, hb_not> distance, omega, psi, tau;
+
+    explicit smooth_tables(const bb_old_hbond& potential) {
+        for (std::size_t type = 0; type < hb_not; ++type) {
+            const auto& raw_dist = potential.H_O_dist_bin_score[type];
+            const int first_bin = min_dist_bin - 1;
+            double_vector radial(raw_dist.begin() + first_bin, raw_dist.end());
+            for (double& value : radial) {
+                value += potential.hbond_energy[type];
+            }
+            distance[type] = curve(potential.get_cdist_from_bin(first_bin), dist_bin_size, radial,
+                                   {0.0, zero_dist_energy}, {fade_off_dist, 0.0});
+
+            const auto bounded_angle = [](double step, const double_vector& samples) {
+                const std::size_t last = samples.size() - 1;
+                return curve(0.5 * step, step, samples,
+                             {0.0, samples.front() + 0.5 * (samples.front() - samples[1])},
+                             {PI, samples.back() + 0.5 * (samples.back() - samples[last - 1])});
+            };
+            omega[type] = bounded_angle(omega_bin_size, potential.omega_bin_score[type]);
+            psi[type] = bounded_angle(psi_bin_size, potential.psi_bin_score[type]);
+
+            const auto& torsion = potential.tau_bin_score[type];
+            const double half_step = 0.5 * tau_bin_size;
+            tau[type] = curve(-PI + half_step, tau_bin_size, torsion,
+                              {-PI - half_step, torsion.back()}, {PI + half_step, torsion.front()}, true);
+        }
+    }
+};
+
+bb_old_hbond::bb_old_hbond(bool smooth) : use_smooth_interpolation(smooth) {
 	this->name_vector.clear();
 	this->name_vector.resize((int)hb_not, potentials_name("placeholder"));
-	this->name_vector[(int)hb_other] = potentials_name("bb_old_hb_other");
-	this->name_vector[(int)hb_helix] = potentials_name("bb_old_hb_helix");
-	this->name_vector[(int)hb_strand] = potentials_name("bb_old_hb_strand");
+	this->name_vector[(int)hb_other] = potentials_name(smooth ? "bb_smooth_hb_other" : "bb_old_hb_other");
+	this->name_vector[(int)hb_helix] = potentials_name(smooth ? "bb_smooth_hb_helix" : "bb_old_hb_helix");
+	this->name_vector[(int)hb_strand] = potentials_name(smooth ? "bb_smooth_hb_strand" : "bb_old_hb_strand");
 
 
 	/*
@@ -398,6 +535,58 @@ double bb_old_hbond::get_energy(const hb_type type,
 	return (angle_weight * angle_energy) + dist_energy;
 }
 
+double bb_old_hbond::get_smooth_energy(hb_type type, double distance,
+                                       const vector3d& n, const vector3d& h, const vector3d& ca,
+                                       const vector3d& c, const vector3d& o,
+                                       std::array<vector3d, 5>* derivatives) const {
+    double radial_slope;
+    const double radial = smoothed->distance[type].evaluate(distance, radial_slope);
+    const double angular_limit = get_cdist_from_bin(max_dist_bin - 1);
+    if (distance >= angular_limit) {
+        if (derivatives) {
+            (*derivatives)[1] = (radial_slope / distance) * (h - o);
+            (*derivatives)[4] = -(*derivatives)[1];
+        }
+        return radial;
+    }
+
+    double fade_slope = 0.0;
+    double fade = 1.0;
+    if (distance > angular_fade_off_dist) {
+        const double width = angular_limit - angular_fade_off_dist;
+        fade = histogram_interpolation::evaluate_cubic_hermite(
+            (distance - angular_fade_off_dist) / width, width, 1.0, 0.0, 0.0, 0.0, fade_slope);
+    }
+
+    std::array<vector3d, 3> omega_derivatives, psi_derivatives;
+    std::array<vector3d, 4> tau_derivatives;
+    const double omega = hbond_angle(n, h, o, derivatives ? &omega_derivatives : nullptr);
+    const double psi = hbond_angle(h, o, c, derivatives ? &psi_derivatives : nullptr);
+    const double tau = hbond_torsion(h, o, c, ca, derivatives ? &tau_derivatives : nullptr);
+    double omega_slope, psi_slope, tau_slope;
+    const double omega_score = smoothed->omega[type].evaluate(omega, omega_slope);
+    const double psi_score = smoothed->psi[type].evaluate(psi, psi_slope);
+    const double tau_score = smoothed->tau[type].evaluate(tau, tau_slope);
+    const double angular = omega_score + psi_score + tau_score;
+
+    if (derivatives) {
+        const double distance_slope = radial_slope + fade_slope * angular;
+        const vector3d radial_derivative = distance > 0.0 ? (distance_slope / distance) * (h - o) : vector3d();
+        omega_slope *= fade;
+        psi_slope *= fade;
+        tau_slope *= fade;
+
+        (*derivatives)[0] = omega_slope * omega_derivatives[0];
+        (*derivatives)[1] = radial_derivative + omega_slope * omega_derivatives[1]
+            + psi_slope * psi_derivatives[0] + tau_slope * tau_derivatives[0];
+        (*derivatives)[2] = tau_slope * tau_derivatives[3];
+        (*derivatives)[3] = psi_slope * psi_derivatives[2] + tau_slope * tau_derivatives[2];
+        (*derivatives)[4] = -radial_derivative + omega_slope * omega_derivatives[2]
+            + psi_slope * psi_derivatives[1] + tau_slope * tau_derivatives[1];
+    }
+    return radial + fade * angular;
+}
+
 double bb_old_hbond::get_energy(const hb_type type,
 		const double dist,
 		const UTILS::vector3d n,
@@ -405,6 +594,9 @@ double bb_old_hbond::get_energy(const hb_type type,
 		const UTILS::vector3d ca,
 		const UTILS::vector3d c,
 		const UTILS::vector3d o) const{
+    if (use_smooth_interpolation) {
+        return get_smooth_energy(type, dist, n, h, ca, c, o);
+    }
 
 	const double omega = angle(n, h, o);
 	const double psi = angle(h, o, c);
@@ -549,6 +741,20 @@ double bb_old_hbond::get_energy_grad(const PRODART::POSE::META::nb_pair_element&
 			}
 			if (n && h && ca && c && o){
 				if (n->isActive() && h->isActive() && ca->isActive() && c->isActive() && o->isActive()){
+
+                    if (use_smooth_interpolation) {
+                        std::array<vector3d, 5> derivatives;
+                        const double score = get_smooth_energy(type, ele.dist, n->get_coords(), h->get_coords(),
+                                                               ca->get_coords(), c->get_coords(), o->get_coords(),
+                                                               weight != 0.0 ? &derivatives : nullptr);
+                        if (weight != 0.0) {
+                            const std::array<const_atom_shared_ptr, 5> atoms{n, h, ca, c, o};
+                            for (std::size_t i = 0; i < atoms.size(); ++i) {
+                                grad[atoms[i]->get_seq_num()] += weight * derivatives[i];
+                            }
+                        }
+                        return score;
+                    }
 
 					/*
 					const double central_omega = angle(n->get_coords(), h->get_coords(), o->get_coords());
@@ -774,6 +980,9 @@ std::istream& bb_old_hbond::load_data( std::istream& input ){
 	}
 	*/
 
+    if (use_smooth_interpolation) {
+        smoothed = std::make_shared<smooth_tables>(*this);
+    }
 	return input;
 }
 

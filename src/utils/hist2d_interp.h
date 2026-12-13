@@ -13,6 +13,13 @@
 #include "bicubic_interp.h"
 #include "multivariate_normal.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
+
+#include "histogram_math.h"
+
 class hist2d_interp : public multi_hist<2>{
 
 public:
@@ -104,7 +111,7 @@ public:
 
 	void precal_bicubic_arr(){
 		for (unsigned int ii = 0; ii < bicubic_binners[0].get_num_bins(); ii++  ){
-			for (unsigned int jj = 0; jj < bicubic_binners[0].get_num_bins(); jj++  ){
+			for (unsigned int jj = 0; jj < bicubic_binners[1].get_num_bins(); jj++  ){
 				uint_array_type indicies = {ii, jj};
 				bicubic_arr(indicies) = make_interp_obj(indicies);
 			}
@@ -112,17 +119,21 @@ public:
 	}
 
 
-	double get_f(const int i, const int j, const bool is_periodic){
+	double get_f(int i, int j, const bool is_periodic){
 		//std::cout << "DEB: calling get_f():\ti:" <<i << "\tj:" << j << std::endl;
         const int i_max = num_bins[0];
 		const int j_max = num_bins[1];
 
 		// periodic case
 		if (is_periodic){
-			return hist(make_indices( (i + i_max) %  i_max , (j + j_max) % j_max));
+			return hist(make_indices(histogram_interpolation::wrap_index(i, i_max),
+			                         histogram_interpolation::wrap_index(j, j_max)));
 		}
 		// non-periodic edge cases
 		else {
+			// Constant extension avoids extrapolating from a missing second bin.
+			if (i_max == 1) i = 0;
+			if (j_max == 1) j = 0;
 			if (i >= 0 && j >= 0 && i < i_max && j < j_max){
 			    return hist(make_indices(i,j));
 			}
@@ -166,41 +177,10 @@ public:
 	}
 
 	void get_gradients(const int_array_type indices, double &f, double &df_dx, double &df_dy, double &d2f_dxdy){
-		//const int i_max = num_bins[0];
-		//const int j_max = num_bins[1];
-		const int i = indices[0];
-		const int j = indices[1];
-		int i_m1 = i-1, j_m1 = j-1, i_p1 = i+1, j_p1 = j+1;
-
-		double val_i_p1_j=0, val_i_m1_j=0,
-				val_i_j_p1=0, val_i_j_m1=0,
-				val_i_p1_j_p1=0, val_i_p1_j_m1=0, val_i_m1_j_p1=0, val_i_m1_j_m1=0,
-				x_width=0, y_width = 0;
-
-		//if (i >= 0 && j >= 0 && i < i_max && j < j_max){
-		f = get_f(i, j, periodic_boundaries);// hist(indices);
-		//}
-
-
-
-		val_i_p1_j = (get_f(i_p1, j, periodic_boundaries));
-		val_i_m1_j = (get_f(i_m1, j, periodic_boundaries));
-		val_i_j_p1 = (get_f(i, j_p1, periodic_boundaries));
-		val_i_j_m1 = (get_f(i, j_m1, periodic_boundaries));
-
-		val_i_p1_j_p1 = (get_f(i_p1, j_p1, periodic_boundaries));
-		val_i_p1_j_m1 = (get_f(i_p1, j_m1, periodic_boundaries));
-		val_i_m1_j_p1 = (get_f(i_m1, j_p1, periodic_boundaries));
-		val_i_m1_j_m1 = (get_f(i_m1, j_m1, periodic_boundaries));
-
-		x_width = binners[0].get_bin_size() * 2.0;
-		y_width = binners[1].get_bin_size() * 2.0;
-
-		df_dx = (val_i_p1_j - val_i_m1_j) / x_width;
-		df_dy = (val_i_j_p1 - val_i_j_m1) / y_width;
-		d2f_dxdy = (val_i_p1_j_p1 - val_i_p1_j_m1 - val_i_m1_j_p1 + val_i_m1_j_m1)
-									/ ( x_width *   y_width );
-
+		const auto sample = [this](int i, int j) { return get_f(i, j, periodic_boundaries); };
+		histogram_interpolation::sample_bicubic_grid(
+			sample, indices[0], indices[1], binners[0].get_bin_size(), binners[1].get_bin_size(),
+			f, df_dx, df_dy, d2f_dxdy);
 	}
 
 	bicubic_interp make_interp_obj(const uint_array_type bin_indices){

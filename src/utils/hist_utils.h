@@ -8,7 +8,8 @@
 #include <array>
 #include <numeric>
 #include <utility>
-#include "product.hpp"
+#include <cppitertools/product.hpp>
+#include "histogram_math.h"
 
 
 //! This class determines the corresponding bin index for a given value in one dimension
@@ -27,10 +28,9 @@ public:
     hist_binner(){
     }
 
-    //! this returns the bin number where low_bin_boundary <= val < upper_bin_boundary except for the last bin where low_bin_boundary <= val in order to guarantee returned bins fall in a defined range
+    //! Return the lower-inclusive bin index, clamped to the histogram's range.
     unsigned int get_bin(double val) const{
-        unsigned int bin = (unsigned int)std::floor( (val - min_val) / bin_size );
-        return bin < num_bins ? bin  : (num_bins-1);
+        return histogram_interpolation::clamped_bin(val, min_val, bin_size, num_bins);
     }
 
 	double get_bin_lowerbound(unsigned int bin) const{

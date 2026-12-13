@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <utility>
 #include <vector>
 #include <iomanip>
 #include <fstream>
@@ -53,6 +54,9 @@ private:
 	static PRODART::POSE::atom_type bb_aty_CB_;
 	static PRODART::POSE::atom_type bb_aty_C_;
 
+	std::vector<std::pair<PRODART::POSE::const_atom_shared_ptr, bool>> bb_pair_atom_states;
+	bool update_bb_pair_atom_states();
+	bool can_add_to_pair_list(const PRODART::POSE::const_atom_shared_ptr& atm) const;
 
 public:
 

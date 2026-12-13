@@ -9,6 +9,8 @@
 #include <fstream>
 #include <cmath>
 #include <cstring>
+#include <exception>
+#include <filesystem>
 
 #include<boost/algorithm/string.hpp>
 #include<boost/lexical_cast.hpp>
@@ -144,6 +146,10 @@ int main( int argc, char *argv[] ) {
 	if (input_pdb_is_set){
 		if (protein_file.is_open()){
 			in_pdb->loadPdb(protein_file);
+			if (protein_file.bad() || in_pdb->get_residue_count() == 0){
+				cerr << "ERROR: no residues read from input PDB" << endl;
+				return -1;
+			}
 			in_pdb->set_label(PRODART::ENV::get_option_value<string>("pose:io:pdb:i"));
 		}
 		else {
@@ -160,17 +166,27 @@ int main( int argc, char *argv[] ) {
 	}
 
 
-	ofstream output_pdb_file(PRODART::ENV::get_option_value<string>("pose:io:pdb:o").c_str(), ios::out);
-	if (output_pdb_is_set){
-		if (!output_pdb_file.is_open()){
-			cerr << "ERROR: can't open output file: " << PRODART::ENV::get_option_value<string>("pose:io:pdb:o")
-			                                           << endl;
-			return -1;
-		}
+
+	if (!output_pdb_is_set){
+		cerr << "ERROR: no pdb output file set" << endl;
+		return -1;
 	}
-	else {
-		cerr << "ERROR: no pdb input file set\n"
-			 << endl;
+	const string output_path = ENV::get_option_value<string>("pose:io:pdb:o");
+	std::error_code path_error;
+	const bool output_exists = std::filesystem::exists(output_path, path_error);
+	const bool same_file = output_exists && std::filesystem::equivalent(
+			in_pdb->get_label(), output_path, path_error);
+	if (path_error){
+		cerr << "ERROR: can't check output file: " << output_path << " (" << path_error.message() << ")" << endl;
+		return -1;
+	}
+	if (same_file){
+		cerr << "ERROR: input and output PDB paths refer to the same file: " << output_path << endl;
+		return -1;
+	}
+	ofstream output_pdb_file(output_path.c_str(), ios::out);
+	if (!output_pdb_file.is_open()){
+		cerr << "ERROR: can't open output file: " << output_path << endl;
 		return -1;
 	}
 
@@ -252,13 +268,18 @@ int main( int argc, char *argv[] ) {
 	}
 	if (PRODART::ENV::get_option_value<bool>("ca2main:alphabet_fixed_ca") == true){
 		if( PRODART::ENV::is_set("ca2main:alphabet")){
-			ifstream fbb_aleph(ENV::get_option_value<string>("ca2main:alphabet").c_str(), ios::in);
+			const string alphabet_path = ENV::get_option_value<string>("ca2main:alphabet");
+			ifstream fbb_aleph(alphabet_path.c_str(), ios::in);
 			BB_BUILDER::alphabet_bb_builder_shared_ptr bb_aleph = BB_BUILDER::new_alphabet_bb_builder();
-			if (fbb_aleph.is_open()){
-				bb_aleph->load_alphabet_pose(fbb_aleph);
+			try {
+				if (!bb_aleph->load_alphabet_pose(fbb_aleph)){
+					cerr << "ERROR: could not load alphabet file: " << alphabet_path << endl;
+					return -1;
+				}
 			}
-			else {
-				cerr << "ERROR: could not open alphabet file: " << ENV::get_option_value<string>("ca2main:alphabet") << endl;
+			catch (const std::exception& error){
+				cerr << "ERROR: could not load alphabet file: " << alphabet_path << " (" << error.what() << ")" << endl;
+				return -1;
 			}
 			validate_ca_pose(in_pdb);
 			if (CA2MAIN::alphabet_ca2main_fixed_ca_minimise(in_pdb, bb_aleph, ENV::get_option_value<unsigned long>("ca2main:bb_min_steps"))){
@@ -282,6 +303,7 @@ int main( int argc, char *argv[] ) {
 		}
 		else {
 			cerr << "ERROR: option --ca2main:alphabet required" << endl;
+			return -1;
 		}
 
 	}
@@ -336,6 +358,12 @@ int main( int argc, char *argv[] ) {
 					ENV::get_option_value<char>("ca2main:chain"));
 			residue_shared_ptr end_res = in_pdb->get_residue(ENV::get_option_value<string>("ca2main:end_resnum"),
 					ENV::get_option_value<char>("ca2main:chain"));
+
+			if (!start_res || !end_res || start_res->get_chain() != end_res->get_chain()
+					|| start_res->get_internal_residue_index() > end_res->get_internal_residue_index()){
+				cerr << "ERROR: invalid C-alpha reconstruction residue range" << endl;
+				return -1;
+			}
 
 			bool_vector loop_mask = PROTOCOLS::CA2MAIN::make_residue_loop_mask(in_pdb,
 					start_res->get_internal_residue_index(),

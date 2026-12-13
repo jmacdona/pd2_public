@@ -302,6 +302,9 @@ public:
 				std::cout << "highest:\t" << highest << std::endl;
 			}
 		}
+		else {
+			meta_data->recalc_pair_lists_dists();
+		}
 
 		/*
 		std::cout << "rejected\t" << state.step_num << "\t";

@@ -27,6 +27,7 @@
 #include "movers/mover_defs.h"
 #include <boost/tuple/tuple.hpp>
 #include <boost/tuple/tuple_comparison.hpp>
+#include <cstddef>
 #include <map>
 
 
@@ -277,154 +278,44 @@ public:
 	}
 
 	void clear_ca_GO_restraints(){
-		const int residue_count = pose_->get_residue_count();
-		this->ca_GO_restraint_list.resize(0);
-		upper_lower_bonded_pair_element ele;
-		ele.is_valid = false;
-		this->ca_GO_restraint_list.resize((residue_count*residue_count), ele);
+		ca_GO_restraint_list.clear();
 		go_restraints_set = false;
 	}
 
-	/*
-	upper_lower_bonded_pair_element_vector& get_ca_GO_restraint_list(){
-		return this->ca_GO_restraint_list;
-	}
-	*/
 	upper_lower_bonded_pair_element get_ca_GO_restraint(const int res1_num,
 			const int res2_num){
-		const int residue_count = pose_->get_residue_count();
-
-		if (res1_num < residue_count && res2_num < residue_count){
-			const int res1 = std::min(res1_num, res2_num);
-			const int res2 = std::max(res1_num, res2_num);
-			const unsigned int index = res1 + (res2*(pose_->get_residue_count()));
-			if (index < this->ca_GO_restraint_list.size()){
-				return ca_GO_restraint_list[index];
-			}
-			else {
+		if (!ca_GO_restraint_list.empty()){
+			const std::size_t residue_count = pose_->get_residue_count();
+			if (res1_num >= 0 && res2_num >= 0 &&
+					static_cast<std::size_t>(res1_num) < residue_count &&
+					static_cast<std::size_t>(res2_num) < residue_count){
+				const std::size_t res1 = std::min(res1_num, res2_num);
+				const std::size_t res2 = std::max(res1_num, res2_num);
+				const std::size_t index = res1 + res2 * residue_count;
+				if (index < ca_GO_restraint_list.size()){
+					return ca_GO_restraint_list[index];
+				}
 				std::cerr << "WARNING: pose_meta_interface: add_ca_GO_restraint: index is out of range" << std::endl;
 			}
-
-		}
-		else {
-			std::cerr << "ERROR: pose_meta_interface: get_ca_GO_restraint_list: sequence numbers not valid" << std::endl;
-
+			else {
+				std::cerr << "ERROR: pose_meta_interface: get_ca_GO_restraint_list: sequence numbers not valid" << std::endl;
+			}
 		}
 
 		upper_lower_bonded_pair_element ele;
 		ele.is_valid = false;
 		return ele;
-
-
 	}
 
 	void add_ca_GO_restraint(int res1_num,
 			int res2_num,
-			upper_lower_bonded_pair_element& ele){
-		const int residue_count = pose_->get_residue_count();
-
-		if (res1_num > res2_num){
-			std::swap(res1_num,res2_num);
-		}
-
-		if (res1_num < residue_count && res2_num < residue_count){
-			POSE::atom_shared_ptr at1 = this->pose_->get_bb_atom(POSE::CA,res1_num);
-			POSE::atom_shared_ptr at2 = this->pose_->get_bb_atom(POSE::CA, res2_num);
-
-			if (at1 && at2){
-				ele.res_num1 = res1_num;
-				ele.res_num2 = res2_num;
-				ele.atom1_ptr = at1;
-				ele.atom2_ptr = at2;
-				ele.atom1 = at1->get_seq_num();
-				ele.atom2 = at2->get_seq_num();
-				ele.dist_sq = (ele.atom1_ptr->get_coords() - ele.atom2_ptr->get_coords()).mod_sq();
-				ele.dist = std::sqrt(ele.dist_sq);
-				ele.is_valid = true;
-				const unsigned int index = res1_num + (res2_num*(pose_->get_residue_count()));
-				if (index < this->ca_GO_restraint_list.size()){
-					this->ca_GO_restraint_list[index] = ele;
-					go_restraints_set = true;
-
-					//std::cerr << "INFO: pose_meta_interface: add_ca_GO_restraint: add rst" << std::endl;
-
-				}
-				else {
-					std::cerr << "WARNING: pose_meta_interface: add_ca_GO_restraint: index is out of range" << std::endl;
-				}
-
-				if ((!at1->isActive()) || (!at2->isActive())){
-					std::cerr << "WARNING: pose_meta_interface: add_ca_GO_restraint: atoms not active so will have no effect" << std::endl;
-				}
-
-			}
-			else{
-				std::cerr << "ERROR: pose_meta_interface: can't add add_ca_GO_restraint: pointers are NULL" << std::endl;
-			}
-
-		}
-		else{
-			std::cerr << "ERROR: pose_meta_interface: can't add add_ca_GO_restraint: sequence numbers not valid" << std::endl;
-		}
-	}
+			upper_lower_bonded_pair_element& ele);
 
 	void add_ca_GO_restraint(int res1_num,
 			int res2_num,
 			const double eq_dist_lower,
 			const double eq_dist_upper,
-			const double half_bond_const){
-
-		//const int atom_count = pose_->get_all_atom_count();
-		const int residue_count = pose_->get_residue_count();
-
-		if (res1_num > res2_num){
-			std::swap(res1_num,res2_num);
-		}
-
-		if (res1_num < residue_count && res2_num < residue_count){
-			POSE::atom_shared_ptr at1 = this->pose_->get_bb_atom(POSE::CA,res1_num);
-			POSE::atom_shared_ptr at2 = this->pose_->get_bb_atom(POSE::CA, res2_num);
-
-			if (at1 && at2){
-				upper_lower_bonded_pair_element ele;
-				ele.res_num1 = res1_num;
-				ele.res_num2 = res2_num;
-				ele.atom1_ptr = at1;
-				ele.atom2_ptr = at2;
-				ele.atom1 = at1->get_seq_num();
-				ele.atom2 = at2->get_seq_num();
-				ele.equilibrium_dist_lower = eq_dist_lower;
-				ele.equilibrium_dist_upper = eq_dist_upper;
-				ele.half_bond_const = half_bond_const;
-				ele.dist_sq = (ele.atom1_ptr->get_coords() - ele.atom2_ptr->get_coords()).mod_sq();
-				ele.dist = std::sqrt(ele.dist_sq);
-				ele.is_valid = true;
-				const unsigned int index = res1_num + (res2_num*(pose_->get_residue_count()));
-				if (index < this->ca_GO_restraint_list.size()){
-					this->ca_GO_restraint_list[index] = ele;
-					go_restraints_set = true;
-
-					//std::cerr << "INFO: pose_meta_interface: add_ca_GO_restraint: add rst" << std::endl;
-
-				}
-				else {
-					std::cerr << "WARNING: pose_meta_interface: add_ca_GO_restraint: index is out of range" << std::endl;
-				}
-
-				if ((!at1->isActive()) || (!at2->isActive())){
-					std::cerr << "WARNING: pose_meta_interface: add_ca_GO_restraint: atoms not active so will have no effect" << std::endl;
-				}
-
-			}
-			else{
-				std::cerr << "ERROR: pose_meta_interface: can't add add_ca_GO_restraint: pointers are NULL" << std::endl;
-			}
-		}
-		else{
-			std::cerr << "ERROR: pose_meta_interface: can't add add_ca_GO_restraint: sequence numbers not valid" << std::endl;
-		}
-
-	}
+			const double half_bond_const);
 
 	bool are_go_restraints_set() const{
 		return go_restraints_set;
