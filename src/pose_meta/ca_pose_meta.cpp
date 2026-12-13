@@ -14,6 +14,11 @@
 #include "ca_pose_meta.h"
 #include "frag_classify/fragment_classifier_interface.h"
 #include "frag_classify/ca_fragment_classifier.h"
+#include "potentials/ca_potentials/ca_hbond.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
 
 using namespace PRODART::UTILS;
 using namespace PRODART;
@@ -27,7 +32,8 @@ namespace PRODART {
 namespace POSE {
 namespace META {
 
-
+// Keep distance rounding from consuming the last bit of the list padding.
+constexpr double pair_list_rounding_margin = 8.0 * std::numeric_limits<double>::epsilon();
 
 
 ca_pose_meta_shared_ptr new_ca_pose_meta(PRODART::POSE::pose_shared_ptr pose_to_attach,
@@ -86,6 +92,12 @@ void ca_pose_meta::init(){
 
 	this->NO_cell_margin = PRODART::ENV::get_option_value<double>("sim:ca:no_cell_margin");//50;
 	this->NO_cutoff = PRODART::ENV::get_option_value<double>("sim:ca:no_nb_cutoff");//10;
+	constexpr double dist_cutoff = POTENTIALS::CA::ca_hbond::dist_cutoff;
+	const double max_dist_cutoff = std::max(dist_cutoff, pseudo_hb_dist_cutoff);
+	// Two pseudo-sites can move toward each other between pair-list rebuilds.
+	const double NO_padding = NO_cutoff - max_dist_cutoff - pair_list_rounding_margin * NO_cutoff;
+	const double NO_move_margin = 0.5 * std::max(0.0, NO_padding);
+	NO_move_margin_sq = NO_move_margin * NO_move_margin;
 	this->NO_pair_list.resize(0);
 	this->NO_pair_list.reserve(pose_->get_residue_count() * 400);
 	this->NO_sim_cell.set_cutoff(NO_cutoff);
@@ -192,7 +204,12 @@ void ca_pose_meta::recalc_pair_lists_dists(){
 	}
 	else {
 		this->ca_sim_cell.recalcPairListDists(this->ca_pair_list);
-		this->NO_sim_cell.recalcPairListDists(this->NO_pair_list);
+		if (NO_pair_list_ok() == false){
+			this->update_no_pair_list();
+		}
+		else {
+			this->NO_sim_cell.recalcPairListDists(this->NO_pair_list);
+		}
 	}
 	refresh_pair_lists = false;
 	this->updateBondedPairList(this->bond_list);
@@ -204,71 +221,85 @@ void ca_pose_meta::recalc_pair_lists_dists(){
 	reset_has_moved_coord_store();
 }
 
+bool ca_pose_meta::can_reuse_pair_lists() const{
+	// ca_density and ca_GO have the widest C-alpha scoring range, at 12 A.
+	constexpr double ca_score_cutoff = 12.0;
+	constexpr double NO_hbond_cutoff = POTENTIALS::CA::ca_hbond::dist_cutoff;
+	const double NO_score_cutoff = std::max(NO_hbond_cutoff, pseudo_hb_dist_cutoff);
+	const double ca_grid_cutoff = ca_sim_cell.get_cutoff();
+	const double ca_padding = ca_grid_cutoff - ca_score_cutoff - pair_list_rounding_margin * ca_grid_cutoff;
+	return ca_pair_list_complete && NO_pair_list_complete
+			&& ca_padding >= 2.0 * std::abs(move_margin)
+			&& NO_sim_cell.get_cutoff() >= NO_score_cutoff;
+}
+
+bool ca_pose_meta::NO_pair_list_ok() const{
+	auto iter = NO_update_state_store.begin();
+	for (const auto& atm : N_atoms){
+		if (atm->get_coords().dist_sq(*iter++) > NO_move_margin_sq){
+			return false;
+		}
+	}
+	for (const auto& atm : O_atoms){
+		if (atm->get_coords().dist_sq(*iter++) > NO_move_margin_sq){
+			return false;
+		}
+	}
+	return true;
+}
+
 
 void ca_pose_meta::update_ca_pair_list(){
 	//ca_pair_list.clear();
 	ca_pair_list.resize(0);
 	//ca_pair_list.reserve(_pose->get_residue_count() * 400);
-	const bool result = this->assign_atoms_to_ca_sim_cell();
-	if (result == false){
+	ca_pair_list_complete = this->assign_atoms_to_ca_sim_cell();
+	if (ca_pair_list_complete == false){
 		cout << "INFO: CAs outside simulation box - reboxing" << endl;
 		vector3d highest, lowest;
 		PRODART::POSE_UTILS::get_ca_bounding_box(this->pose_, lowest, highest);
 		cout << "lowest:\t" << lowest << endl;
 		cout << "highest:\t" << highest << endl;
 		this->initialise_ca_sim_cell();
-		this->assign_atoms_to_ca_sim_cell();
+		ca_pair_list_complete = this->assign_atoms_to_ca_sim_cell();
 	}
 	//cout << "CA\n" << endl;
 	ca_sim_cell.updatePairList_trim(this->ca_pair_list, pose_);
-	//this->add_sep_info();
 }
 
 void ca_pose_meta::update_no_pair_list(){
 	//NO_pair_list.clear();
 	NO_pair_list.resize(0);
 	//NO_pair_list.reserve(_pose->get_residue_count() * 400);
-	const bool result = this->assign_atoms_to_no_sim_cell();
-	if (result == false){
+	NO_pair_list_complete = this->assign_atoms_to_no_sim_cell();
+	if (NO_pair_list_complete == false){
 		cout << "INFO: NOs outside simulation box - reboxing" << endl;
 		vector3d highest, lowest;
 		PRODART::POSE_UTILS::get_ca_bounding_box(this->pose_, lowest, highest);
 		cout << "lowest:\t" << lowest << endl;
 		cout << "highest:\t" << highest << endl;
 		this->initialise_no_sim_cell();
-		this->assign_atoms_to_no_sim_cell();
+		NO_pair_list_complete = this->assign_atoms_to_no_sim_cell();
 	}
 	//cout << "NO\n" << endl;
 	NO_sim_cell.updatePairList_trim(this->NO_pair_list, pose_);
+	add_sep_info(NO_pair_list);
+
+	NO_update_state_store.resize(N_atoms.size() + O_atoms.size());
+	auto iter = NO_update_state_store.begin();
+	for (const auto& atm : N_atoms){
+		*iter++ = atm->get_coords();
+	}
+	for (const auto& atm : O_atoms){
+		*iter++ = atm->get_coords();
+	}
 }
 
 void ca_pose_meta::update_pair_lists(){
 	this->update_ca_pair_list();
 	this->update_no_pair_list();
-	this->add_sep_info();
+	add_sep_info(ca_pair_list);
 	reset_update_state_store();
-}
-
-void ca_pose_meta::add_sep_info(){
-
-
-	this->add_sep_info(this->ca_pair_list);
-	this->add_sep_info(this->NO_pair_list);
-
-	/*
-	nb_ele_vector::iterator iter;
-	for (iter = this->ca_pair_list.begin(); iter != ca_pair_list.end(); iter++){
-		if (iter->atom1_ptr->get_chain() == iter->atom2_ptr->get_chain()){
-			iter->seq_sep = iter->atom1_ptr->get_residue()->get_internal_residue_index() - iter->atom2_ptr->get_residue()->get_internal_residue_index();
-			iter->bond_sep = iter->seq_sep;
-		}
-		else {
-			iter->seq_sep = 99999;
-		}
-	}
-	*/
-
-
 }
 
 void ca_pose_meta::add_sep_info(PRODART::POSE::META::nb_ele_vector& pair_list){

@@ -252,6 +252,8 @@ public:
 
 	//! safe replacement for backup_coords()
 	atom_shared_ptr_vector3d_map get_all_coords();
+	//! refresh an independent backup of all indexed atom coordinates
+	void refresh_coords_backup(atom_shared_ptr_vector3d_map& backup);
 	//! safe replacement for restore_backed_up_coords()
 	bool restore_coords(atom_shared_ptr_vector3d_map& backup );
 

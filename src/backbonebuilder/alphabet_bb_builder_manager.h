@@ -73,6 +73,11 @@ public:
 
 	POSE::atom_shared_ptr_vector build_backbone( pose_shared_ptr pose_) const;
 
+	bool can_build_peptide_bonds(const int first_res, const int last_res, const_pose_shared_ptr pose_) const{
+		const const_alphabet_bb_builder_shared_ptr builder = get(default_even_len);
+		return builder && builder->can_build_peptide_bonds(first_res, last_res, pose_);
+	}
+
 	//! builds all peptide bonds between carbon-alphas of first_res and last_res. Returns rebuild atoms vector
 	POSE::atom_shared_ptr_vector build_peptide_bonds(const int first_res, const int last_res, pose_shared_ptr pose_) const;
 

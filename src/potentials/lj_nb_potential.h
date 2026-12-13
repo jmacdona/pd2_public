@@ -114,8 +114,9 @@ protected:
 
 		if (ele.atom1_ptr->isActive() && ele.atom2_ptr->isActive()){
 			atom_type2_tuple at_pair(ele.atype1, ele.atype2);
-			if (atomPairVdwParams.find(at_pair) != atomPairVdwParams.end()){
-				double2_tuple params = atomPairVdwParams.find(atom_type2_tuple(ele.atype1, ele.atype2))->second;
+			const auto iter = atomPairVdwParams.find(at_pair);
+			if (iter != atomPairVdwParams.end()){
+				const auto& params = iter->second;
 				const double sigma = params.get<0>();
 				const double epsilon = params.get<1>();
 
@@ -141,9 +142,10 @@ protected:
 
 		if (ele.atom1_ptr->isActive() && ele.atom2_ptr->isActive()){
 			atom_type2_tuple at_pair(ele.atype1, ele.atype2);
-			if (atomPairVdwParams.find(at_pair) != atomPairVdwParams.end()){
+			const auto iter = atomPairVdwParams.find(at_pair);
+			if (iter != atomPairVdwParams.end()){
 
-				double2_tuple params = atomPairVdwParams.find(atom_type2_tuple(ele.atype1, ele.atype2))->second;
+				const auto& params = iter->second;
 				const double sigma = params.get<0>();
 				const double epsilon = params.get<1>();
 

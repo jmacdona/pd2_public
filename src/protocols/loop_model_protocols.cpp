@@ -257,7 +257,9 @@ PRODART::POSE::residue_shared_ptr_vector remodel_loops(PRODART::POSE::pose_share
 	cout << "remodel_loops: DB point 34235" << endl;
 
 	//lets try new
-	CA2MAIN::new_ca2main_minimise(protein, loop_mask, min_steps, bb_min_pot);
+	if (!CA2MAIN::new_ca2main_minimise(protein, loop_mask, min_steps, bb_min_pot)){
+		return residue_shared_ptr_vector();
+	}
 
 	/*
 	bb_pose_meta_shared_ptr bb_meta = POSE::META::new_bb_pose_meta(protein);
@@ -340,6 +342,9 @@ bool remodel_loops_multi(PRODART::POSE::pose_shared_ptr protein,
 			min_steps,
 			ca_pot ,
 			bb_min_pot);
+	if (loop_vec.empty()){
+		return false;
+	}
 
 	if (renumber){
 		residue_shared_ptr nres = protein->get_residue(loop_vec[0]->get_chain()->get_first_internal_residue_index());
@@ -482,7 +487,9 @@ bool remodel_loops_multi_filtered(PRODART::POSE::pose_shared_ptr protein,
 			min_steps,
 			ca_pot ,
 			bb_min_pot);
-
+	if (loop_vec.empty()){
+		return false;
+	}
 
 	if (renumber){
 		residue_shared_ptr nres = protein->get_residue(loop_vec[0]->get_chain()->get_first_internal_residue_index());
@@ -645,7 +652,11 @@ bool remodel_loops_multi_filtered(PRODART::POSE::pose_shared_ptr protein,
 
 		//lets try new method
 		cout << "DB point" << endl;
-		CA2MAIN::new_ca2main(protein, loop_mask);
+		if (!CA2MAIN::new_ca2main(protein, loop_mask)){
+			restore_coords(backup_coords);
+			restore_activity_map(orig_act_map);
+			return false;
+		}
 		MISC::inactivate_unset_GLY_CBs(protein);
 
 		if (reset_end_CBs == true){
@@ -686,7 +697,11 @@ bool remodel_loops_multi_filtered(PRODART::POSE::pose_shared_ptr protein,
 				&& (((f3 <= std::max(acc_f3, max_forbidden_f3)) && (forb <= std::max(acc_forb, max_forbidden_pp) ))
 				|| (forb <= max_forbidden_pp && f3 <= max_forbidden_f3)) ) ){
 
-			CA2MAIN::bb_minimise(protein, loop_mask, bb_min_pot, min_steps);
+			if (!CA2MAIN::bb_minimise(protein, loop_mask, bb_min_pot, min_steps)){
+				restore_coords(backup_coords);
+				restore_activity_map(orig_act_map);
+				return false;
+			}
 
 			cout << "remodel_loops_multi: outputting structure " << steps + 1 << endl;
 

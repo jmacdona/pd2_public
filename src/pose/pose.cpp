@@ -996,7 +996,7 @@ const_pose_shared_ptr pose::get_instance(unsigned long index){
                     resName.assign("CYS");
                 }
                 chainID = lineStr.substr(21, 1);
-                resID = lineStr.substr(22, 5);
+                resID = lineStr.substr(22, 4);
                 //trim( resID );
                 iCode = lineStr.substr(26, 1);
                 xcoor = lineStr.substr(30, 8);
@@ -1038,7 +1038,8 @@ const_pose_shared_ptr pose::get_instance(unsigned long index){
                 if(lineLength >= 80){
                     charge = lineStr.substr(78, 2);
                 }
-                if((chainID.compare(prevChainID) != 0) || TER_rec){
+                const bool starts_new_chain = chainID != prevChainID || TER_rec;
+                if(starts_new_chain){
                     currChain = new_chain();
                     currChain->setChainID(chainID[0]);
                     currChain->set_pose(_this.lock());
@@ -1046,7 +1047,7 @@ const_pose_shared_ptr pose::get_instance(unsigned long index){
                     chain_vec.push_back(currChain);
                     TER_rec = false;
                 }
-                if(resID.compare(prevResID) != 0 || iCode.compare(prevICode) != 0){
+                if(starts_new_chain || resID != prevResID || iCode != prevICode){
                     internal_residue_index++;
                     //cout << "RESNAME::" << resName << "::" << endl;
                     //strcpy( tempCStr,resName.c_str() );
@@ -1369,6 +1370,28 @@ const_pose_shared_ptr pose::get_instance(unsigned long index){
     	return rtn_vec;
     }
 
+    void pose::refresh_coords_backup(atom_shared_ptr_vector3d_map& backup)
+    {
+        const bool same_atoms = backup.size() == all_atoms_vec.size()
+            && std::all_of(backup.begin(), backup.end(), [this](const auto& entry) {
+                const auto& atom = entry.first;
+                if (!atom) {
+                    return false;
+                }
+                const int seq_num = atom->get_seq_num();
+                return seq_num >= 0 && static_cast<std::size_t>(seq_num) < all_atoms_vec.size()
+                    && all_atoms_vec[seq_num] == atom;
+            });
+        if (!same_atoms) {
+            auto current = get_all_coords();
+            backup.swap(current);
+            return;
+        }
+
+        for (auto& entry : backup) {
+            entry.second = entry.first->get_coords();
+        }
+    }
 
     /* NOT SAFE
     void pose::restore_backed_up_coords()

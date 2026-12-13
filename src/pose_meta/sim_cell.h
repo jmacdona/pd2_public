@@ -44,6 +44,7 @@ public:
 	~sim_cell();
 
 	void set_cutoff(double dist);
+	double get_cutoff() const { return cutoff; }
 
 	void set_x_limits(double min, double max);
 	void set_y_limits(double min, double max);
@@ -103,11 +104,9 @@ protected:
 
 	inline void addInterCellPairsToList_trim(nb_ele_vector& nb_pair_list,
 			const int num_cell1,
-			const int num_cell2,
-			const_pose_shared_ptr protein);
+			const int num_cell2);
 	inline void addIntraCellPairsToList_trim(nb_ele_vector& nb_pair_list,
-			const int num_cell,
-			const_pose_shared_ptr protein);
+			const int num_cell);
 
 
 

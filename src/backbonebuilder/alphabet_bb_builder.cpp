@@ -6,6 +6,8 @@
  */
 #include "alphabet_bb_builder.h"
 
+#include <cmath>
+#include <limits>
 
 
 using namespace PRODART::UTILS;
@@ -20,6 +22,48 @@ namespace PRODART {
 namespace POSE {
 namespace BB_BUILDER {
 
+namespace {
+
+bool contains_fragment(const pose& protein, const int first_res, const int length){
+	return length > 0 && first_res >= 0 && first_res <= protein.get_residue_count() - length
+			&& protein.get_residue(first_res)->get_chain() == protein.get_residue(first_res + length - 1)->get_chain();
+}
+
+bool has_fragment_ca_coords(const pose& protein, const int first_res, const int length){
+	if (!contains_fragment(protein, first_res, length)){
+		return false;
+	}
+	for (int i = 0; i < length; i++){
+		const const_atom_shared_ptr ca = protein.get_bb_atom(POSE::CA, first_res + i);
+		if (!ca || !ca->isSet()){
+			return false;
+		}
+		const vector3d coords = ca->get_coords();
+		if (!std::isfinite(coords.x) || !std::isfinite(coords.y) || !std::isfinite(coords.z)){
+			return false;
+		}
+	}
+	return true;
+}
+
+void add_fragment_atoms(const int first_res, const pose_shared_ptr& letter, const pose_shared_ptr& protein,
+		const double b_factor, atom_shared_ptr_vector& rebuilt){
+	for (int i = 0; i < letter->get_residue_count(); i++){
+		const int res_num = first_res + i;
+		const residue_shared_ptr pose_res = protein->get_residue(res_num);
+		for (const atom_shared_ptr& atom : letter->get_residue(i)->get_all_atoms()){
+			const atom_type type = atom->get_type();
+			if (atom->isActiveAndSet() && type != atom_type("CA")
+					&& !(type == atom_type("CB") && pose_res->get_type() == residue_type("GLY"))){
+				const atom_shared_ptr added = protein->add_new_atom(atom->get_coords(), type, res_num);
+				added->set_b_factor(b_factor);
+				rebuilt.push_back(added);
+			}
+		}
+	}
+}
+
+}
 
 
 boost::shared_ptr<alphabet_bb_builder> new_alphabet_bb_builder(){
@@ -38,7 +82,7 @@ alphabet_bb_builder::alphabet_bb_builder(){
 }
 
 class load_alphabet_exception : public std::exception{
-  virtual const char* what() const throw()
+  const char* what() const noexcept override
   {
     return "ERROR: PDB alphabet file contained errors";
   }
@@ -46,25 +90,30 @@ class load_alphabet_exception : public std::exception{
 
 bool alphabet_bb_builder::load_alphabet_pose(std::istream & input){
 	pose_alphabet.clear();
+	letter_length = 0;
+	weights.clear();
+	is_even = false;
 
 	int letter_count = 0;
 	int frag_size = 0;
 
-	while ( !input.eof() ) {
+	while (input) {
 		pose_shared_ptr letter = new_pose();
 		letter->set_label("TEMP_NAME");
 		letter->loadPdb(input);
 		//letter->set_label("TEMP_NAME2");
 		if (letter->get_residue_count() != 0){
-			//cout << "DEBUG1" << endl;
-			pose_alphabet.push_back(letter);
-			//cout << "DEBUG2" << endl;
-			//PRINT_EXPR(letter->get_bb_atom(POSE::CA, 3)->get_coords());
-			letter_count++;
+			if (!letter->coords_numerically_ok() || !has_fragment_ca_coords(*letter, 0, letter->get_residue_count())){
+				pose_alphabet.clear();
+				return false;
+			}
 			if (frag_size != letter->get_residue_count() && frag_size != 0){
 				cerr << "\nalphabet_bb_builder: WARNING: alphabet seems to contain letters of different sizes!!!\n" << endl;
+				pose_alphabet.clear();
 				throw load_alphabet_exception();
 			}
+			pose_alphabet.push_back(letter);
+			letter_count++;
 			frag_size = letter->get_residue_count();
 			std::stringstream lab;
 			lab << "Letter:" << letter_count << " Letter_size:" << frag_size;
@@ -72,6 +121,10 @@ bool alphabet_bb_builder::load_alphabet_pose(std::istream & input){
 		}
 	}
 
+	if (frag_size < 2 || (input.fail() && !input.eof())){
+		pose_alphabet.clear();
+		return false;
+	}
 	letter_length = frag_size;
 
 	is_even = letter_length % 2 == 0 ? true : false;
@@ -132,12 +185,8 @@ bool alphabet_bb_builder::load_alphabet_pose(std::istream & input){
 }
 
 double alphabet_bb_builder::get_rmsd(const int first_res, const_pose_shared_ptr letter, pose_shared_ptr pose_) const{
-	if (first_res + letter_length > pose_->get_residue_count()){
-		cerr << "alphabet_bb_builder::get_rmsd: ERROR: out of range" << endl;
-		return std::numeric_limits<double>::quiet_NaN();
-	}
-	else if (pose_->get_residue(first_res)->get_chain() != pose_->get_residue(first_res + letter_length -1)->get_chain()){
-		cerr << "alphabet_bb_builder::get_rmsd: ERROR: residues on different chains" << endl;
+	if (!pose_ || !letter || letter->get_residue_count() != letter_length
+			|| !contains_fragment(*pose_, first_res, letter_length) || !contains_fragment(*letter, 0, letter_length)){
 		return std::numeric_limits<double>::quiet_NaN();
 	}
 	//const bool is_even = letter_length % 2 == 0 ? true : false;
@@ -147,10 +196,12 @@ double alphabet_bb_builder::get_rmsd(const int first_res, const_pose_shared_ptr 
 	at_at_wt_vec.reserve(letter_length);
 	//std::map<PRODART::POSE::const_atom_shared_ptr, PRODART::POSE::const_atom_shared_ptr> atom_mapping;
 	for (int i = 0; i < letter_length; i++){
-		const int resnum = first_res + i;
-		boost::tuple<PRODART::POSE::const_atom_shared_ptr, PRODART::POSE::const_atom_shared_ptr, double> tup(letter->get_bb_atom(POSE::CA, i),
-				pose_->get_bb_atom(POSE::CA, resnum),
-				weights[i]);
+		const const_atom_shared_ptr letter_ca = letter->get_bb_atom(POSE::CA, i);
+		const const_atom_shared_ptr pose_ca = pose_->get_bb_atom(POSE::CA, first_res + i);
+		if (!letter_ca || !letter_ca->isSet() || !pose_ca || !pose_ca->isSet()){
+			return std::numeric_limits<double>::quiet_NaN();
+		}
+		boost::tuple<PRODART::POSE::const_atom_shared_ptr, PRODART::POSE::const_atom_shared_ptr, double> tup(letter_ca, pose_ca, weights[i]);
 		at_at_wt_vec.push_back(tup);
 		//atom_mapping[letter->get_bb_atom(POSE::CA, i)] = pose_->get_bb_atom(POSE::CA, resnum);
 	}
@@ -166,9 +217,12 @@ double alphabet_bb_builder::get_rmsd(const int first_res, const_pose_shared_ptr 
 }
 
 pose_shared_ptr alphabet_bb_builder::get_best_fit_letter(const int first_res, pose_shared_ptr pose_) const{
+	if (!pose_ || !has_fragment_ca_coords(*pose_, first_res, letter_length)){
+		return pose_shared_ptr();
+	}
 	double best_rmsd = std::numeric_limits<double>::max();
-	unsigned int best_letter = 0;
-	for (unsigned int i = 0; i < pose_alphabet.size(); i++){
+	std::size_t best_letter = pose_alphabet.size();
+	for (std::size_t i = 0; i < pose_alphabet.size(); i++){
 		const double rmsd = this->get_rmsd(first_res, pose_alphabet[i], pose_);
 		/*
 		cout << "DEBUGGER\t" << first_res << "\t" << i << "\t" << rmsd << "\t"
@@ -176,10 +230,13 @@ pose_shared_ptr alphabet_bb_builder::get_best_fit_letter(const int first_res, po
 				<< pose_->get_bb_atom(POSE::CA,first_res)->get_coords() << "\t"
 				<< endl;
 				*/
-		if (rmsd < best_rmsd){
+		if (std::isfinite(rmsd) && rmsd < best_rmsd){
 			best_rmsd = rmsd;
 			best_letter = i;
 		}
+	}
+	if (best_letter == pose_alphabet.size()){
+		return pose_shared_ptr();
 	}
 	//PRINT_EXPR(best_letter);
 	//PRINT_EXPR(best_rmsd);
@@ -213,7 +270,9 @@ pose_shared_ptr alphabet_bb_builder::get_best_fit_letter(const int first_res, po
 
 	//b_let->outputPdb(cout);
 	//const double rmsd =
-	get_rmsd_superpose(b_let, at_at_wt_vec, CoM_pose, CoM_let);
+	if (!std::isfinite(get_rmsd_superpose(b_let, at_at_wt_vec, CoM_pose, CoM_let))){
+		return pose_shared_ptr();
+	}
 	//PRINT_EXPR(rmsd);
 	//PRINT_EXPR(b_let->get_residue_count());
 
@@ -232,80 +291,57 @@ POSE::atom_shared_ptr_vector alphabet_bb_builder::build_fragment(const int first
 
 	//PRINT_EXPR(letter->get_residue_count());
 
-	const int last_res =  first_res + letter_length - 1;
-
-	if (pose_->get_residue(first_res)->get_chain() != pose_->get_residue(last_res)->get_chain()){
-		//cerr << "alphabet_bb_builder::build_fragment: ERROR: attemping to build across different chains" << endl;
+	if (!letter){
 		return rtn_vec;
 	}
 
-	for (int i =0; i < letter_length; i++){
-		const int pose_res_num = i + first_res;
-		//const int last_res = i + first_ca + letter_length - 1;
-		residue_shared_ptr res = letter->get_residue(i);
-		residue_shared_ptr pose_res = pose_->get_residue(pose_res_num);
-
-		atom_shared_ptr_vector atoms_to_add = res->get_all_atoms();
-		for (atom_shared_ptr_vector::iterator iter = atoms_to_add.begin(); iter != atoms_to_add.end(); iter++){
-			atom_shared_ptr atm = *iter;
-			if (atm->isActiveAndSet()){
-				if (atm->get_type() != atom_type("CA")){
-					if (!((pose_res->get_type() == residue_type("GLY")) && atm->get_type() == atom_type("CB"))){
-						atom_shared_ptr nat = pose_->add_new_atom(atm->get_coords(), atm->get_type(), pose_res_num);
-						nat->set_b_factor(default_b_factor);
-						rtn_vec.push_back(nat);
-					}
-				}
-
-			}
-		}
-
-
-
-	}
+	add_fragment_atoms(first_res, letter, pose_, default_b_factor, rtn_vec);
 	return rtn_vec;
 }
 
 //! returns rebuild atoms vector
 POSE::atom_shared_ptr_vector alphabet_bb_builder::build_peptide_bond(const int first_res, pose_shared_ptr pose_) const{
-	if (this->letter_length % 2 != 0){
-		cerr << "alphabet_bb_builder::build_peptide_bond: ERROR: need an even numbered alphabet" << endl;
+	if (letter_length < 2 || letter_length % 2 != 0 || first_res < (letter_length / 2) - 1){
 		return atom_shared_ptr_vector();
 	}
 	const int real_first_res = first_res - ((letter_length/2)-1);
 	return this->build_fragment(real_first_res, pose_);
 }
 
+bool alphabet_bb_builder::can_build_peptide_bonds(const int first_res, const int last_res, const_pose_shared_ptr pose_) const{
+	if (!pose_ || letter_length < 2 || letter_length % 2 != 0
+			|| first_res < 0 || last_res <= first_res || last_res >= pose_->get_residue_count()){
+		return false;
+	}
+	const int offset = (letter_length / 2) - 1;
+	for (int i = first_res; i < last_res; i++){
+		if (!has_fragment_ca_coords(*pose_, i - offset, letter_length)){
+			return false;
+		}
+	}
+	return true;
+}
+
 POSE::atom_shared_ptr_vector alphabet_bb_builder::build_peptide_bonds(const int first_res, const int last_res, pose_shared_ptr pose_) const{
 	atom_shared_ptr_vector rtn_vec;
-	rtn_vec.reserve(10 * (last_res-first_res));
-
-	if (this->letter_length % 2 != 0){
-		cerr << "alphabet_bb_builder::build_peptide_bonds: ERROR: need to use an even numbered alphabet" << endl;
-		return rtn_vec;
-	}
-	else if (last_res <= first_res){
-		cerr << "alphabet_bb_builder::build_peptide_bonds: ERROR: last_res must be more than first_res" << endl;
-		return rtn_vec;
-	}
-	else if (last_res >= pose_->get_residue_count()){
-		cerr << "alphabet_bb_builder::build_peptide_bonds: ERROR: last_res out of range" << endl;
-		return rtn_vec;
-	}
-	else if (first_res < 0){
-		cerr << "alphabet_bb_builder::build_peptide_bonds: ERROR: first_res out of range" << endl;
+	if (!can_build_peptide_bonds(first_res, last_res, pose_)){
+		cerr << "alphabet_bb_builder: cannot fit centered C-alpha fragments for peptide bonds from residue "
+				<< first_res << " to " << last_res << endl;
 		return rtn_vec;
 	}
 
-
-
-	if (pose_->get_residue(first_res)->get_chain() != pose_->get_residue(last_res)->get_chain()){
-		cerr << "alphabet_bb_builder::build_peptide_bonds: WARNING: first_res and last_res are on different chains" << endl;
-	}
-
+	const int offset = (letter_length / 2) - 1;
+	std::vector<pose_shared_ptr> fitted_letters;
+	fitted_letters.reserve(last_res - first_res);
 	for (int i = first_res; i < last_res; i++){
-		atom_shared_ptr_vector this_vec = build_peptide_bond(i, pose_);
-		rtn_vec.insert(rtn_vec.end(), this_vec.begin(), this_vec.end());
+		const pose_shared_ptr letter = get_best_fit_letter(i - offset, pose_);
+		if (!letter){
+			return rtn_vec;
+		}
+		fitted_letters.push_back(letter);
+	}
+	for (int i = first_res; i < last_res; i++){
+		add_fragment_atoms(i - offset, fitted_letters[i - first_res], pose_, default_b_factor, rtn_vec);
 	}
 
 	// even number alphabet build CBs from first_res to last_res
@@ -366,6 +402,9 @@ POSE::atom_shared_ptr_vector alphabet_bb_builder::build_peptide_bonds(const int 
 POSE::atom_shared_ptr_vector alphabet_bb_builder::build_backbone( pose_shared_ptr pose_) const{
 
 	atom_shared_ptr_vector rtn_vec;
+	if (!pose_ || letter_length < 2 || pose_alphabet.empty()){
+		return rtn_vec;
+	}
 	rtn_vec.reserve(10 * pose_->get_residue_count());
 
 	for (int i = 0; i <= pose_->get_residue_count()-letter_length; i++){

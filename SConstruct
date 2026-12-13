@@ -1,223 +1,172 @@
-# This is a comment
+"""Build the public PD2 applications using Python 3 and SCons."""
 
-
+import datetime
+import glob
+import json
 import os
+from pathlib import Path
+import platform
+import re
+import shlex
 import subprocess
+import sys
 
+from SCons.Script import Action, AddOption, Alias, AlwaysBuild, ARGUMENTS
+from SCons.Script import Default, Dir, EnumVariable, Environment, Exit
+from SCons.Script import GetOption, Help, Value, Variables
 
+ROOT = Path(Dir("#").abspath)
+sys.path.insert(0, str(ROOT / "site_scons"))
+from pd2_build import dependency_prefixes
 
-AddOption('--cxx',
-	dest='cxx',
-	type='string',
-	nargs=1,
-	action='store',
-	help='cxx compiler')
+AddOption("--cxx", dest="cxx", type="string", help="C++ compiler command")
+AddOption("--cc", dest="cc", type="string", help="C compiler command")
+AddOption("--prefix", dest="prefix", type="string", default="", help="Dependency prefixes")
+AddOption("--fast-math", dest="fast_math", action="store_true", default=False,
+          help="Opt in to non-IEEE fast-math optimisations")
+AddOption("--gprof", dest="gprof", action="store_true", default=False,
+          help="Enable gprof profiling on Linux")
 
+variables = Variables(args=ARGUMENTS)
+variables.Add(EnumVariable("mode", "Build configuration", "release", allowed_values=("release", "debug")))
+variables.Add("boost_suffix", "Optional Boost library suffix, e.g. -mt", "")
 
-AddOption('--gprof',
-	action="store_true",
-	dest='gprof',
-	default=False)
+system = platform.system()
+default_cc, default_cxx = ("clang", "clang++") if system == "Darwin" else ("gcc", "g++")
+cxx_aliases = {"gcc": "g++", "clang": "clang++"}
+cxx = GetOption("cxx") or ARGUMENTS.get("CXX") or os.environ.get("CXX") or default_cxx
+cxx = cxx_aliases.get(cxx, cxx)
+cc = GetOption("cc") or ARGUMENTS.get("CC") or os.environ.get("CC") or default_cc
+env = Environment(ENV=dict(os.environ), CC=cc, CXX=cxx, variables=variables)
+Help(variables.GenerateHelpText(env))
 
-AddOption('--use_ceres',
-        action="store_true",
-        dest='use_ceres',
-        default=False)
-
-os.system('perl src/setup.pl')
-
-mpi_mode = False
-
-if GetOption('cxx') == "mpic++" or GetOption('cxx') == "mpicc":
-	mpi_mode = True
-
-include = [Dir('/opt/local/include/'), '#/src/external/include/']
-lib_path = Dir('/opt/local/lib/');
-
-libs = ['boost_system-mt', 'boost_filesystem-mt', 'boost_iostreams-mt' , 'boost_thread-mt', 'pthread', 'boost_serialization-mt', 'z']
-if mpi_mode == True:
-	libs = libs + ['boost_mpi-mt']
-
-
-#svn_rev = os.popen('svnversion -n .').readline().rstrip()
-#svn_rev = '\\"' + svn_rev + '\\"'
-#hg_rev = os.popen('hg id').readline().rstrip()
-#hg_rev = '\\"' + hg_rev + '\\"'
-#pd2_ver = os.popen('cat src/Version.txt').readline().rstrip()
-#pd2_ver = '\\"' + pd2_ver + '\\"' 
-#comp_date = os.popen('date').readline().rstrip()
-#comp_date = '\\"' + comp_date + '\\"'
-
-
-cppdefines = ['USING_SCONS_BUILDER', ('HAVE_INLINE', 1), 'NDEBUG', ('BOOST_FILESYSTEM_VERSION', 3) ] #[('SVN_REV',svn_rev), ('HG_REV',hg_rev), ('_PRODART_VERSION_', pd2_ver), ('_COMPILE_DATE_', comp_date)]
-if mpi_mode == True:
-	cppdefines = cppdefines + ['PD2_MPI_MODE']
-
-gcc_cppflags = ['-ffast-math', '-msse3', '-funroll-loops', '-pipe','-g', '-Wall', '-fmessage-length=0', '-std=c++11' ]
-
-# optimisation level normally -O2
-gcc_cppflags = gcc_cppflags + ['-O3']
-
-# link time optimisation
-#gcc_cppflags = gcc_cppflags + ['-flto']
-
-
-#gcc_cppflags = gcc_cppflags + ['-rdynamic']
-
-# FOR profiling
-if GetOption('gprof') == True:
-	gcc_cppflags = gcc_cppflags + ['-pg']
-	print "INFO: compiling with gprof flags"
-
-if GetOption('use_ceres') == True:
-        cppdefines = cppdefines + ['PD2_USE_CERES']
-	libs = libs + ['ceres'] + ['glog', 'cxsparse', 'cholmod', 'lapack', 'blas']
-#	libs = libs + ['SuiteSparse']			# this doesn't seem to exist on RHEL 7 or Oracle linux 7 
-#	include = include + [Dir('/opt/local/include/eigen3/')]
-        print "INFO: compiling and linking to use Ceres-solver"
+env.Append(CXXFLAGS=["-std=c++17"], CCFLAGS=["-Wall", "-pipe"],
+           CPPDEFINES=["USING_SCONS_BUILDER", ("HAVE_INLINE", 1),
+                       ("BOOST_FILESYSTEM_VERSION", 3)])
+if env["mode"] == "release":
+    env.Append(CCFLAGS=["-O2"], CPPDEFINES=["NDEBUG"])
 else:
-	libs = libs + ['gsl', 'gslcblas']
-	cppdefines = cppdefines + [('GSL_RANGE_CHECK', 0)]
+    env.Append(CCFLAGS=["-O0", "-g"])
+if system == "Linux":
+    env.Append(CCFLAGS=["-pthread"], LINKFLAGS=["-pthread", "-rdynamic"])
+if GetOption("fast_math"):
+    env.Append(CCFLAGS=["-ffast-math"])
+if GetOption("gprof"):
+    if system != "Linux":
+        print("ERROR: gprof profiling is available only on Linux.")
+        Exit(2)
+    env.Append(CCFLAGS=["-pg"], LINKFLAGS=["-pg"])
 
-#pose_src = Glob('src/pose//*.cpp')
+compiler_tag = re.sub(r"[^A-Za-z0-9_.+-]", "_", cxx)
+variant = "build/{}-{}".format(env["mode"], compiler_tag)
+if GetOption("fast_math"):
+    variant += "-fast-math"
+if GetOption("gprof"):
+    variant += "-gprof"
+generated_dir = variant + "/include"
 
-bbb_src = Glob('src/backbonebuilder/*.cpp')
+prefixes = dependency_prefixes(system, GetOption("prefix"), os.environ)
+include_dirs = [str(prefix / "include") for prefix in prefixes]
+library_dirs = []
+for prefix in prefixes:
+    library_dirs.extend((str(prefix / "lib"), str(prefix / "lib64")))
+    library_dirs.extend(sorted(glob.glob(str(prefix / "lib" / "*-linux-gnu"))))
+env.AppendUnique(CPPPATH=[generated_dir, "#/src", "#/src/external/eigen/include",
+                          "#/src/external/lbfgspp/include", "#/src/external/mtrand/include",
+                          "#/src/external/cppitertools/include"] + include_dirs)
+env.AppendUnique(CPPPATH=[path for path in os.environ.get("INCLUDE", "").split(os.pathsep) if path])
+env.AppendUnique(LIBPATH=library_dirs + [path for path in os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep) if path])
+env.AppendUnique(RPATH=[path for path in library_dirs if Path(path).is_dir()])
 
-movers_src = Glob('src/movers/*.cpp') +  Glob('src/movers/bb_movers/*.cpp') + Glob('src/movers/ca_movers/*.cpp') +  Glob('src/movers/fa_movers/*.cpp')
-
-pose_src = Glob('src/pose/*.cpp')
-
-pose_meta_src = Glob('src/pose_meta/*.cpp') +  Glob('src/pose_meta/frag_classify/*.cpp')
-
-pose_utils_src = Glob('src/pose_utils/*.cpp')
-
-potentials_src = Glob('src/potentials/*.cpp') +  Glob('src/potentials/bb_potentials/*.cpp') +  Glob('src/potentials/ca_potentials/*.cpp')
-
-pd_env_src = Glob('src/prodart_env/*.cpp')
-
-protocols_src = Glob('src/protocols/*.cpp')
-mpi_protocols_src = Glob('src/protocols/mpi/*.cpp')
-rotamers_src = Glob('src/rotamers/*.cpp') + Glob('src/rotamers/sidechain_builders/*.cpp')
-
-sim_src = Glob('src/simulation/*.cpp') +  Glob('src/simulation/bb_mc_protocols/*.cpp') + Glob('src/simulation/ca_mc_protocols/*.cpp')
-mpi_sim_src = Glob('src/simulation/mpi/*.cpp') +  Glob('src/simulation/bb_mc_protocols/mpi/*.cpp') + Glob('src/simulation/ca_mc_protocols/mpi/*.cpp')
-sticks_src = Glob('src/sticks/*.cpp')
-
-tclap_src = Glob('src/tclap/*.cpp')
-
-utils_src = Glob('src/utils/*.cpp')
-
-
-common_sources = bbb_src + movers_src + pose_src + pose_meta_src + pose_utils_src + potentials_src + pd_env_src + protocols_src + rotamers_src + sim_src + sticks_src + tclap_src + utils_src
-mpi_common_sources = mpi_sim_src + mpi_protocols_src
-
-#print common_sources
-
-gcc_link_flags = []
-#gcc_link_flags = gcc_link_flags + ['-static']
-gcc_link_flags = gcc_link_flags + ['-g']
-gcc_link_flags = gcc_link_flags + ['-rdynamic']
-#gcc_link_flags = gcc_link_flags + ['-flto']
-#gcc_link_flags = gcc_link_flags + ['-Wl,-dead_strip']
-
-
-if GetOption('gprof') == True:
-	gcc_link_flags = gcc_link_flags + ['-pg']
-	print "INFO: linking with gprof flags"
-
-
-# for profiling:
-#gcc_link_flags = gcc_link_flags + ['-pg']
-
-gcc_env = Environment(ENV = os.environ, CC = 'gcc', CXX = 'g++', LIBPATH = lib_path, LIBS = libs, CPPDEFINES = cppdefines, CPPFLAGS = gcc_cppflags, LINKFLAGS=gcc_link_flags )   # Create an environmnet
-gcc_env.Append(CPPPATH=["#/src"] + [include])
-
-icc_env = Environment(ENV = os.environ, CC = 'icc', CXX = 'icpc', LIBPATH = lib_path, LIBS = libs, CPPDEFINES = cppdefines, CPPFLAGS = gcc_cppflags + ['-ip'], LINKFLAGS=gcc_link_flags + ['-ip'] )
-icc_env.Append(CPPPATH=["#/src"] + [include])
-
-#llvm_gcc_env = Environment(ENV = os.environ, CC = 'llvm-gcc', CXX = 'llvm-g++', LIBPATH = lib_path, LIBS = libs, CPPDEFINES = cppdefines, CPPFLAGS = gcc_cppflags, LINKFLAGS=gcc_link_flags )   # Create an environmnet
-#llvm_gcc_env.Append(CPPPATH=["#/src"] + [include])
-
-clang_env = Environment(ENV = os.environ, CC = 'clang', CXX = 'clang++', LIBPATH = lib_path, LIBS = libs, CPPDEFINES = cppdefines, CPPFLAGS = gcc_cppflags, LINKFLAGS=gcc_link_flags )   # Create an environmnet
-clang_env.Append(CPPPATH=["#/src"] + [include])
-
-#mpi_env = Environment(ENV = os.environ, CC = 'mpicc', CXX = 'mpic++', LIBPATH = lib_path, LIBS = libs, CPPDEFINES = cppdefines, CPPFLAGS = gcc_cppflags, LINKFLAGS=gcc_link_flags ) 
-#mpi_env.Append(CPPPATH=["#/src"] + [include])
-
-
-mpi_mode = False
-
-
-if GetOption('cxx') == None:
-	print "--cxx option not set: ", GetOption('cxx')
-	env = gcc_env
-	print "setting env to gcc_env"
-elif GetOption('cxx') == "g++" or GetOption('cxx') == "gcc":
-        print "--cxx option set: ", GetOption('cxx')
-        env = gcc_env
-        print "setting env to gcc_env"
-elif GetOption('cxx') == "llvm-g++" or GetOption('cxx') == "llvm-gcc":
-        print "--cxx option set: ", GetOption('cxx')
-	env = llvm_gcc_env
-	print "setting env to llvm_gcc_env"
-elif GetOption('cxx') == "clang++" or GetOption('cxx') == "clang":
-	print "--cxx option set: ", GetOption('cxx')
-	env = clang_env
-	print "setting env to clang_env"
-elif GetOption('cxx') == "icc" or GetOption('cxx') == "icpc":
-        print "--cxx option set: ", GetOption('cxx')
-        env = icc_env
-        print "setting env to icc_env"
-elif GetOption('cxx') == "mpic++" or GetOption('cxx') == "mpicc":
-        print "--cxx option set: ", GetOption('cxx')
-        env = mpi_env
-        print "setting env to mpi_env"
-	mpi_mode = True
-	#libs = libs + ['boost_mpi-mt']
-	#mpi_env = Environment(ENV = os.environ, CC = 'mpicc', CXX = 'mpic++', LIBPATH = lib_path, LIBS = libs, CPPDEFINES = cppdefines, CPPFLAGS = gcc_cppflags, LINKFLAGS=gcc_link_flags )
-	#mpi_env.Append(CPPPATH=["#/src"] + [include])
-else:
-        print "--cxx option set: ", GetOption('cxx')
-	print "ERROR: C++ compiler option not recognised"
-
-
-
-print "CC is:", env['CC']
-print "CXX is:", env['CXX']
-print "LINK is:", env['LINK']
-print "TOOLS is:", env['TOOLS']
-
-
-#print env.Dump()
+boost_headers = {
+    "filesystem": "boost/filesystem.hpp",
+    "iostreams": "boost/iostreams/filter/gzip.hpp",
+    "thread": "boost/thread.hpp",
+    "serialization": "boost/archive/binary_oarchive.hpp",
+}
+library_headers = {
+    "boost_" + component + env["boost_suffix"]: header
+    for component, header in boost_headers.items()
+}
+library_headers["z"] = "zlib.h"
+if not (GetOption("help") or GetOption("clean") or GetOption("no_exec")):
+    config_log = variant + "/config.log"
+    config = env.Clone().Configure(conf_dir=variant + "/.sconf_temp", log_file=config_log)
+    if not config.CheckCXX() or not config.CheckCXXHeader("LBFGS.h"):
+        print("ERROR: C++17 compiler or bundled LBFGS++ headers unavailable. See", config_log)
+        Exit(1)
+    for library, header in library_headers.items():
+        if not config.CheckLibWithHeader(library, header, "C++"):
+            print("ERROR: Could not find {} ({}). See {}".format(library, header, config_log))
+            print("Set BOOST_ROOT or --prefix if Boost is installed outside the standard paths.")
+            Exit(1)
+    config.Finish()
+env.Append(LIBS=list(library_headers))
 
 try:
-	os_cppath = os.environ['INCLUDE'].split(':')
-	env.Append(CPPPATH=os_cppath)
-except KeyError:
-	print "INFO: no OS INCLUDE path found"	
-
-print "CPPPATH =", env['CPPPATH']
-
-try:
-	os_libpath = os.environ['LD_LIBRARY_PATH'].split(':')
-	env.Append(LIBPATH=os_libpath)
-except KeyError:
-	print "INFO: no OS LIBPATH path found"
-
-print "LIBPATH =", env['LIBPATH']
-
-if mpi_mode == False:
-	env.Program(target = "bin/pd2_loop_model", source = ["src/pd2_loop_model.cpp"] + common_sources )
-	env.Program(target = "bin/pd2_ca2main", source = ["src/pd2_ca2main.cpp"] + common_sources )
-	env.Program(target = "bin/pd2_minimise", source = ["src/pd2_minimise.cpp"] + common_sources )
-	env.Program(target = "bin/pdb_utils", source = ["src/pdb_utils.cpp"] + common_sources )
-	env.Program(target = "bin/pd2_train", source = ["src/pd2_train.cpp"] + common_sources )
-	#env.Program(target = "bin/", source = ["src/"] + common_sources )
-
-else:
-	print "INFO: mpi_mode"
+    revision = subprocess.check_output(["git", "describe", "--always", "--dirty"], cwd=ROOT,
+                                       text=True, stderr=subprocess.DEVNULL).strip()
+except (OSError, subprocess.CalledProcessError):
+    revision = "unknown"
+metadata = {
+    "SVN_REV": "",
+    "HG_REV": revision,
+    "_PRODART_VERSION_": (ROOT / "src/Version.txt").read_text().strip(),
+    "SOURCE_DATE_EPOCH": os.environ.get("SOURCE_DATE_EPOCH", ""),
+}
 
 
+def write_metadata(target, source, env):
+    values = json.loads(str(source[0]))
+    epoch = values.pop("SOURCE_DATE_EPOCH")
+    build_time = (datetime.datetime.fromtimestamp(int(epoch), datetime.timezone.utc)
+                  if epoch else datetime.datetime.now(datetime.timezone.utc))
+    values["_COMPILE_DATE_"] = build_time.strftime("%Y-%m-%d %H:%M:%S UTC")
+    definitions = "".join("#define {} {}\n".format(name, json.dumps(value))
+                          for name, value in sorted(values.items()))
+    Path(str(target[0])).write_text("#pragma once\n" + definitions)
+    return 0
 
 
+build_info = env.Command(generated_dir + "/prodart_build_info.h", Value(json.dumps(metadata, sort_keys=True)),
+                         Action(write_metadata, "Generating $TARGET"))
 
+
+def build_object(build_env, source):
+    target = variant + "/objects/" + str(Path(source).with_suffix(""))
+    obj = build_env.Object(target=target, source=source)
+    if source == "src/prodart_env/prodart_env.cpp":
+        build_env.Depends(obj, build_info)
+    return obj
+
+
+source_directories = (
+    "backbonebuilder", "movers", "movers/bb_movers", "movers/ca_movers", "movers/fa_movers",
+    "pose", "pose_meta", "pose_meta/frag_classify", "pose_utils", "potentials",
+    "potentials/bb_potentials", "potentials/ca_potentials", "prodart_env", "protocols",
+    "rotamers", "rotamers/sidechain_builders", "simulation", "simulation/bb_mc_protocols",
+    "simulation/ca_mc_protocols", "sticks", "utils",
+)
+sources = sorted(source for directory in source_directories for source in glob.glob("src/" + directory + "/*.cpp"))
+sources.append("src/external/mtrand/src/MersenneTwister.cpp")
+common_library = env.StaticLibrary(variant + "/pd2", [build_object(env, source) for source in sources])
+applications = ("pd2_ca2main", "pd2_loop_model", "pd2_minimise", "pdb_utils", "pd2_train")
+programs = []
+for name in applications:
+    obj = build_object(env, "src/" + name + ".cpp")
+    programs.extend(env.Program("bin/" + name, obj + common_library))
+Default(programs)
+
+test_sources = sorted(glob.glob("tests/*_tests.cpp"))
+if test_sources:
+    test_env = env.Clone()
+    test_env.AppendUnique(CPPPATH=["#/src/external/catch2"])
+    test_sources.append("src/external/catch2/catch_amalgamated.cpp")
+    test_objects = [build_object(test_env, source) for source in test_sources]
+    test_program = test_env.Program("test_bin/pd2_catch2", test_objects + common_library)
+    AlwaysBuild(Alias("check", test_program, Action("./test_bin/pd2_catch2 --warn NoAssertions")))
+
+process_script = Path("tests/process_tests.py")
+if process_script.is_file():
+    process_command = "{} {}".format(shlex.quote(sys.executable), shlex.quote(str(process_script)))
+    AlwaysBuild(Alias("check-process", programs + [env.File(str(process_script))], Action(process_command)))

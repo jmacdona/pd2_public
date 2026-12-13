@@ -7,9 +7,9 @@ bb_strict_omega	100.0
 #bb_frag3_mq	1.0
 #bb_forbidden_phi_psi	1.0
 #bb_pp_bias_correction	1.0
-bb_old_hb_other	1.0
-bb_old_hb_helix	1.0
-bb_old_hb_strand	1.0
+bb_smooth_hb_other	1.0
+bb_smooth_hb_helix	1.0
+bb_smooth_hb_strand	1.0
 bb_14_lj_atr	0.125
 bb_14_lj_rep	0.125
 bb_15_lj_atr	0.8

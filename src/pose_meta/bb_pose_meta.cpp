@@ -61,9 +61,9 @@ bb_pose_meta::bb_pose_meta(PRODART::POSE::pose_shared_ptr pose_to_attach) : pose
 void bb_pose_meta::recalc_pair_lists_dists(){
 
 	update_has_moved_flags();
-	if (pair_lists_ok() == false){
+	const bool atom_states_changed = update_bb_pair_atom_states();
+	if (atom_states_changed || pair_lists_ok() == false){
 		this->refresh_pair_lists = true;
-		//cout << "updating...\n";
 	}
 
 	if (this->refresh_pair_lists){
@@ -81,6 +81,9 @@ void bb_pose_meta::recalc_pair_lists_dists(){
 	this->updateAngleList(this->ang_restraint_list);
 	this->updateDihedralList(this->bb_dih_angle_list);
 	this->update_phi_psi_omega();
+	if (atom_states_changed){
+		this->createBonded14_15Lists();
+	}
 	this->updateNonBondedPairList(this->bonded_14_list);
 	this->updateNonBondedPairList(this->bonded_15_list);
 
@@ -153,7 +156,26 @@ void bb_pose_meta::init(){
 	move_margin = PRODART::ENV::get_option_value<double>("sim:bb:move_margin");
 	make_update_state_store();
 	make_has_moved_coord_store();
+	bb_pair_atom_states.reserve(pose_->get_all_atom_count());
+	for (int i = 0; i < pose_->get_all_atom_count(); i++){
+		const auto atm = pose_->get_atom(i);
+		if (bb_map->get_relative_location(atm->get_type()) != bb_map->get_num_protein_backbone_atoms()){
+			bb_pair_atom_states.emplace_back(atm, atm->isActiveAndSet());
+		}
+	}
 
+}
+
+bool bb_pose_meta::update_bb_pair_atom_states(){
+	bool changed = false;
+	for (auto& atm_state : bb_pair_atom_states){
+		const bool eligible = atm_state.first->isActiveAndSet();
+		if (atm_state.second != eligible){
+			atm_state.second = eligible;
+			changed = true;
+		}
+	}
+	return changed;
 }
 
 void bb_pose_meta::update_pair_lists(){
@@ -234,6 +256,16 @@ void bb_pose_meta::initialise_H_O_cell(){
 }
 
 
+bool bb_pose_meta::can_add_to_pair_list(const const_atom_shared_ptr& atm) const{
+	if (!atm->isActiveAndSet()){
+		return false;
+	}
+	// Atoms without an index require fresh pose metadata before scoring.
+	const int atom_index = atm->get_seq_num();
+	return atom_index >= 0 && atom_index < pose_->get_all_atom_count()
+			&& pose_->get_atom(atom_index) == atm;
+}
+
 bool bb_pose_meta::assign_atoms_to_all_bb_sim_cell(){
 	all_bb_sim_cell.clear_cells();
 	bool result = true;
@@ -243,22 +275,22 @@ bool bb_pose_meta::assign_atoms_to_all_bb_sim_cell(){
 	for (int i = 0; i < resCount; i++){
 
 		const_atom_shared_ptr atm = pose_->get_bb_atom(N, i);
-		if (atm->isActive()){
+		if (can_add_to_pair_list(atm)){
 			result = result && all_bb_sim_cell.add_to_cell(atm);
 		}
 		if (result == false) return false;
 		atm = pose_->get_bb_atom(CA, i);
-		if (atm->isActive()){
+		if (can_add_to_pair_list(atm)){
 			result = result && all_bb_sim_cell.add_to_cell(atm);
 		}
 		if (result == false) return false;
 		atm = pose_->get_bb_atom(C, i);
-		if (atm->isActive()){
+		if (can_add_to_pair_list(atm)){
 			result = result && all_bb_sim_cell.add_to_cell(atm);
 		}
 		if (result == false) return false;
 		atm = pose_->get_bb_atom(O, i);
-		if (atm->isActive()){
+		if (can_add_to_pair_list(atm)){
 			result = result && all_bb_sim_cell.add_to_cell(atm);
 		}
 		if (result == false) return false;
@@ -270,7 +302,7 @@ bool bb_pose_meta::assign_atoms_to_all_bb_sim_cell(){
 		if (result == false) return false;
 		*/
 		atm = pose_->get_bb_atom(CB, i);
-		if (atm->isActive()){
+		if (can_add_to_pair_list(atm)){
 			result = result && all_bb_sim_cell.add_to_cell(atm);
 		}
 		if (result == false) return false;
@@ -287,12 +319,12 @@ bool bb_pose_meta::assign_atoms_to_H_O_sim_cell(){
 
 	for (int i = 0; i < resCount; i++){
 		const_atom_shared_ptr atm = pose_->get_bb_atom(H, i);
-		if (atm->isActive()){
+		if (can_add_to_pair_list(atm)){
 			result = result && H_O_sim_cell.add_to_cell(atm);
 		}
 		if (result == false) return false;
 		atm = pose_->get_bb_atom(O, i);
-		if (atm->isActive()){
+		if (can_add_to_pair_list(atm)){
 			result = result && H_O_sim_cell.add_to_cell(atm);
 		}
 		if (result == false) return false;
@@ -869,8 +901,6 @@ void bb_pose_meta::createDihedralList(){
 
 void bb_pose_meta::createBonded14_15Lists(){
 
-
-
 	const int atom_count = pose_->get_all_atom_count();
 
 	this->bonded_14_list.resize(0);
@@ -879,62 +909,51 @@ void bb_pose_meta::createBonded14_15Lists(){
 	this->bonded_15_list.reserve(atom_count * 20);
 
 	for (int i = 0; i < atom_count; i++){
-		POSE::atom_shared_ptr at_i = pose_->get_atom(i);
-		if (at_i){
-			if (at_i->isActive() && at_i->isSet()){
-				POSE::residue_shared_ptr res_i = at_i->get_residue();
-				POSE::chain_shared_ptr ch_i = at_i->get_chain();
-				for (int j = i+1; j < atom_count; j++){
-					POSE::atom_shared_ptr at_j = pose_->get_atom(j);
-					if (at_j){
-						if (at_j->isActive() && at_j->isSet()){
-							POSE::residue_shared_ptr res_j = at_j->get_residue();
-							POSE::chain_shared_ptr ch_j = at_j->get_chain();
-
-							if (ch_i == ch_j){
-								const int seq_sep = std::abs(res_i->get_internal_residue_index() - res_j->get_internal_residue_index());
-								const int bond_sep = bb_map->get_bond_sep(seq_sep, at_i->get_type(), at_j->get_type());
-								if (bond_sep == 3){
-									//1-4
-									nb_pair_element ele;
-									ele.seq_sep = seq_sep;
-									ele.bond_sep = bond_sep;
-									ele.atom1_ptr = at_i;
-									ele.atom2_ptr = at_j;
-									ele.atom1 = ele.atom1_ptr->get_seq_num();
-									ele.atom2 = ele.atom2_ptr->get_seq_num();
-									ele.atype1 = ele.atom1_ptr->get_type();
-									ele.atype2 = ele.atom2_ptr->get_type();
-									ele.res_num1 = res_i->get_internal_residue_index();
-									ele.res_num2 = res_j->get_internal_residue_index();
-
-									this->bonded_14_list.push_back(ele);
-
-								}
-								else if (bond_sep == 4){
-									//1-5
-									nb_pair_element ele;
-									ele.seq_sep = seq_sep;
-									ele.bond_sep = bond_sep;
-									ele.atom1_ptr = at_i;
-									ele.atom2_ptr = at_j;
-									ele.atom1 = ele.atom1_ptr->get_seq_num();
-									ele.atom2 = ele.atom2_ptr->get_seq_num();
-									ele.atype1 = ele.atom1_ptr->get_type();
-									ele.atype2 = ele.atom2_ptr->get_type();
-									ele.res_num1 = res_i->get_internal_residue_index();
-									ele.res_num2 = res_j->get_internal_residue_index();
-
-									this->bonded_15_list.push_back(ele);
-
-								}
-							}
-
-						}
-					}
-
-				}
+		const POSE::atom_shared_ptr at_i = pose_->get_atom(i);
+		if (!at_i || !at_i->isActiveAndSet()){
+			continue;
+		}
+		const POSE::atom_type atype_i = at_i->get_type();
+		if (bb_map->get_relative_location(atype_i) == bb_map->get_num_protein_backbone_atoms()){
+			continue;
+		}
+		const int res_num_i = at_i->get_residue()->get_internal_residue_index();
+		const POSE::chain_shared_ptr ch_i = at_i->get_chain();
+		for (int j = i + 1; j < atom_count; j++){
+			const POSE::atom_shared_ptr at_j = pose_->get_atom(j);
+			if (!at_j){
+				continue;
 			}
+			const int res_num_j = at_j->get_residue()->get_internal_residue_index();
+			const int seq_sep = res_num_j - res_num_i;
+			// pose::index() groups atoms by internal residue index. At offset
+			// three the bond map adds at least seven bonds.
+			if (seq_sep > 2){
+				break;
+			}
+			if (!at_j->isActiveAndSet() || ch_i != at_j->get_chain()){
+				continue;
+			}
+			const POSE::atom_type atype_j = at_j->get_type();
+			const int bond_sep = bb_map->get_bond_sep(seq_sep, atype_i, atype_j);
+			if (bond_sep != 3 && bond_sep != 4){
+				continue;
+			}
+
+			nb_pair_element ele;
+			ele.seq_sep = seq_sep;
+			ele.bond_sep = bond_sep;
+			ele.atom1_ptr = at_i;
+			ele.atom2_ptr = at_j;
+			ele.atom1 = at_i->get_seq_num();
+			ele.atom2 = at_j->get_seq_num();
+			ele.atype1 = atype_i;
+			ele.atype2 = atype_j;
+			ele.res_num1 = res_num_i;
+			ele.res_num2 = res_num_j;
+
+			nb_ele_vector& pairs = bond_sep == 3 ? this->bonded_14_list : this->bonded_15_list;
+			pairs.push_back(ele);
 		}
 	}
 

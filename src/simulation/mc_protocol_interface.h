@@ -285,7 +285,7 @@ inline bool mc_protocol_interface::stage_accepted(default_mc_state& state,
 	state.step_num++;
 	state.steps_no_update++;
 	//protein->backup_coords();
-	coords_backup = protein->get_all_coords();
+	protein->refresh_coords_backup(coords_backup);
 	state.tries = 0;
 	state.was_big_move = false;
 	state.was_prev_big_move = false;
@@ -330,6 +330,9 @@ inline bool mc_protocol_interface::stage_rejected(default_mc_state& state,
 			std::cout << "lowest:\t" << lowest << std::endl;
 			std::cout << "highest:\t" << highest << std::endl;
 		}
+	}
+	else if (meta_data->get_pose_meta_type() == META::pose_meta_interface::pm_bb_pose_meta){
+		meta_data->recalc_pair_lists_dists();
 	}
 
 	/*

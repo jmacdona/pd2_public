@@ -98,8 +98,7 @@ int main( int argc, char *argv[] ) {
 
 		cout << "reading file..." << endl;
 		if (train_set.is_open()){
-		    while ( !train_set.eof() ) {
-		            getline(train_set, lineStr);
+		    while (getline(train_set, lineStr)) {
 
 		            trim(lineStr);
 		            lineNum++;
@@ -143,6 +142,10 @@ int main( int argc, char *argv[] ) {
 
 		    }
 
+		    if (train_set.bad()) {
+		        cerr << "ERROR: cannot read training set list: " << ENV::get_option_value<string>("training_list") << endl;
+		        return -1;
+		    }
 		    cout << "pd2_train: INFO: " << pdbs_loaded << " PDB files have been successfully parsed" << endl;
 
 		    pot->calc_potentials_using_training();
@@ -151,11 +154,13 @@ int main( int argc, char *argv[] ) {
 
 		}
 		else {
-			cerr << "ERROR: can not open training set list" << ENV::get_option_value<string>("training_list") << endl;
+			cerr << "ERROR: can not open training set list: " << ENV::get_option_value<string>("training_list") << endl;
+			return -1;
 		}
 	}
 	else {
 		cerr << "ERROR: at least --training_list and --potential_to_train options need to be set" << endl;
+		return -1;
 	}
 
 

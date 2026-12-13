@@ -14,6 +14,8 @@
 
 #include "potentials_container.h"
 
+#include <stdexcept>
+
 using namespace boost;
 using namespace PRODART::UTILS;
 using namespace PRODART;
@@ -65,7 +67,9 @@ double potentials_container::get_energy_with_gradient(const PRODART::POSE::META:
 		potentials_energies_map& energies_map) const{
 
 	const const_pose_shared_ptr pose_ = pose_meta_->get_pose();
-	assert(pose_->coords_numerically_ok());
+	if (!pose_->coords_numerically_ok()) {
+		throw std::runtime_error("nonfinite coordinates before scoring");
+	}
 
 	/* do this when setting up pose_meta_
 	vector3d_vector& grad = _pose_meta->get_gradient();
@@ -91,7 +95,9 @@ double potentials_container::get_energy_with_gradient(const PRODART::POSE::META:
 		(*iter)->get_energy_with_gradient(pose_meta_, energies_map);
 	}
 
-	assert(UTILS::is_vector3d_vector_valid(grad));
+	if (!UTILS::is_vector3d_vector_valid(grad)) {
+		throw std::runtime_error("nonfinite gradient after scoring");
+	}
 
 	//assert(pose_->coords_numerically_ok());
 

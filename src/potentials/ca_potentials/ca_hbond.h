@@ -27,6 +27,7 @@ class ca_hbond : public potential_interface {
 	friend potential_shared_ptr new_ca_hbond();
 
 public:
+	static constexpr double dist_cutoff = 4.5;
 
 	double get_energy(const PRODART::POSE::META::pose_meta_shared_ptr _pose_meta,
 			potentials_energies_map& energies_map) const;

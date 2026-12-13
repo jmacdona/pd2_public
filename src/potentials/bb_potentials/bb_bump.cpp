@@ -101,7 +101,8 @@ bool bb_bump::init(){
 
 double bb_bump::get_min_dist(const POSE::atom_type at1, const POSE::atom_type at2) const{
 	atom_type2_tuple tup = boost::make_tuple(at1, at2);
-	return min_dists_map.find(tup) != min_dists_map.end() ? min_dists_map.find(tup)->second : default_min_dist;
+	const auto iter = min_dists_map.find(tup);
+	return iter != min_dists_map.end() ? iter->second : default_min_dist;
 
 	//string key(at1.get_label());
 	//key.append(at2.get_label());
@@ -109,7 +110,8 @@ double bb_bump::get_min_dist(const POSE::atom_type at1, const POSE::atom_type at
 }
 double bb_bump::get_min_dist_sq(const POSE::atom_type at1, const POSE::atom_type at2) const{
 	atom_type2_tuple tup = boost::make_tuple(at1, at2);
-	return min_dists_sq_map.find(tup) != min_dists_sq_map.end() ? min_dists_sq_map.find(tup)->second : default_min_dist_sq;
+	const auto iter = min_dists_sq_map.find(tup);
+	return iter != min_dists_sq_map.end() ? iter->second : default_min_dist_sq;
 
 	//string key(at1.get_label());
 	//key.append(at2.get_label());
