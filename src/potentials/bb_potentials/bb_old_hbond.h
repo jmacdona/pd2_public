@@ -11,7 +11,9 @@
 
 #include "pose_meta/bb_pose_meta.h"
 #include "../potential_interface.h"
+#include <array>
 #include <map>
+#include <memory>
 #include <vector>
 
 namespace PRODART {
@@ -23,10 +25,12 @@ namespace BB{
 typedef std::vector<double_vector> double_vector_vector;
 
 potential_shared_ptr new_bb_old_hbond();
+potential_shared_ptr new_bb_smooth_hbond();
 
 class bb_old_hbond : public POTENTIALS::potential_interface {
 
 	friend potential_shared_ptr new_bb_old_hbond();
+	friend potential_shared_ptr new_bb_smooth_hbond();
 
 protected:
 
@@ -92,7 +96,7 @@ protected:
 	double get_min_psi_from_bin(int) const;
 	double get_min_tau_from_bin(int) const;
 
-	bb_old_hbond();
+	explicit bb_old_hbond(bool use_smooth_interpolation = false);
 
 	hb_type get_hbond_type(const PRODART::POSE::META::nb_pair_element& ele,
 			const PRODART::POSE::META::bb_pose_meta_shared_ptr bb_meta_dat) const;
@@ -138,6 +142,14 @@ public:
 	std::istream& load_data( std::istream& input );
 
 private:
+    struct smooth_tables;
+    const bool use_smooth_interpolation;
+    std::shared_ptr<const smooth_tables> smoothed;
+
+    double get_smooth_energy(hb_type type, double distance,
+                             const UTILS::vector3d& n, const UTILS::vector3d& h,
+                             const UTILS::vector3d& ca, const UTILS::vector3d& c, const UTILS::vector3d& o,
+                             std::array<UTILS::vector3d, 5>* derivatives = nullptr) const;
 
 	// force val into memory
 	void dummy_funct(double val) const;

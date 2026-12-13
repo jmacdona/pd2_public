@@ -1,0 +1,9 @@
+/.sconsign.dblite
+/build/
+/bin/*
+!/bin/placeholder.txt
+/test_bin/*
+!/test_bin/placeholder.txt
+/mpi_bin/*
+!/mpi_bin/placeholder.txt
+__pycache__/

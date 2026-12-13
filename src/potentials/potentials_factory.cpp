@@ -116,6 +116,7 @@ void potentials_factory::init_pot_vec(){
 	all_potentials.push_back(BB::new_bb_forbidden_phi_psi());
 	all_potentials.push_back(BB::new_bb_pp_bias_correction());
 	all_potentials.push_back(BB::new_bb_old_hbond());
+	all_potentials.push_back(BB::new_bb_smooth_hbond());
 	all_potentials.push_back(BB::new_bb_14_15lj());
 	all_potentials.push_back(BB::new_bb_strict_omega());
 

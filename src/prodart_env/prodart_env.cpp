@@ -13,8 +13,10 @@
  */
 #include "prodart_env.h"
 
+#include <ctime>
+
 #ifdef USING_SCONS_BUILDER 
-#include "prodart_env_var.h"
+#include "prodart_build_info.h"
 #endif
 
 
@@ -45,30 +47,21 @@ boost::once_flag env_once_flag = BOOST_ONCE_INIT;
 }
 
 
-class cust_timer : public boost::timer {
+class cust_timer {
 public:
-#ifdef PD2_MPI_MODE
-	/*
-	int rank_of_mpi_process;
-	cust_timer() : boost::timer(){
-		mpi::communicator world;
-		rank_of_mpi_process = world.rank();
+	void restart(){
+		start_time = std::clock();
 	}
-	*/
-#endif
 
 	~cust_timer(){
-		if (instance){
-			if (ENV::get_option_value<bool>("print_elapsed_time")){
-//#ifdef PD2_MPI_MODE
-				//cerr << "\n" << "prodart_env: elapsed time (seconds): " << this->elapsed() << "\trank:" << rank_of_mpi_process << "\n" << endl;
-//#else
-				cerr << "\n" << "prodart_env: elapsed time (seconds): " << this->elapsed() << "\n" << endl;
-				//cerr << "prodart_env: max elapsed time (seconds): " << this->elapsed_max() << endl;
-//#endif
-			}
+		if (instance && ENV::get_option_value<bool>("print_elapsed_time")){
+			const double elapsed = static_cast<double>(std::clock() - start_time) / CLOCKS_PER_SEC;
+			cerr << "\n" << "prodart_env: elapsed time (seconds): " << elapsed << "\n" << endl;
 		}
 	}
+
+private:
+	std::clock_t start_time = std::clock();
 };
 
 namespace {
@@ -190,9 +183,9 @@ void prodart_env::register_common_options(){
 	options.register_option("rosetta_contraints:cst_ca_cutoff", double(14.0), "", true);
 	options.register_option("rosetta_contraints:cst_all_atom_cutoff", double(14.0), "", true);
 
-	options.register_option("minimiser:lin_min_tol", double(0.01), "", true); //0.01
-	options.register_option("minimiser:tol", double(0.01), "", true);        //1e-3
-	options.register_option("minimiser:step_size", double(0.00000000000001), "", true); //0.0001  //0.01
+	options.register_option("minimiser:lin_min_tol", double(0.01), "Legacy line-search option retained for compatibility", true);
+	options.register_option("minimiser:tol", double(0.01), "Absolute gradient norm tolerance", true);
+	options.register_option("minimiser:step_size", double(1e-14), "Minimum LBFGS++ line-search step", true);
 
 	options.register_option("restraints::rstfile", string(""), "restraint file", true );
 

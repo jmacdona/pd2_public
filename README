@@ -1,22 +1,14 @@
+Build PD2 with a C++17 compiler, Python 3, SCons, Boost and zlib development headers.
+On macOS, install the Xcode command-line tools and run `brew install boost scons`.
+On Debian or Ubuntu, install `g++ scons libboost-filesystem-dev libboost-iostreams-dev
+libboost-thread-dev libboost-serialization-dev zlib1g-dev`.
+Run `scons -j2` from the repository root. The executables are in `bin/`.
+Set `BOOST_ROOT` if Boost is installed outside the standard paths.
+Run `scons check check-process` for the Catch2 and command-line tests.
 
-prodart2 requires the Gnu Scientific Library (tested with version 1.15), Boost libraries (tested with version 1.47) and SCons (tested with version 2.2.0) build system installed and in the include path and link path in order to compile. 
-This should be easy with most modern distributions of Linux and is quite straightforward with MacPorts or Fink on the Mac 
-(but you may need to add the paths to the SConstruct file). If you are using Windows, then I have no idea how to make it work.
-
-See SConstruct to see the include paths if you are having problems. 
-
-By default the default paths for MacPorts are included (i.e. /opt/local/include/ for header files and /opt/local/lib/ for the libraries).
-For Fink these should be /sw/include/ and /sw/lib/ respectively.
-
-type:
-
-	scons 
-
-in the main directory (i.e. prodart2/ not prodart2/src) to compile.
-
-Executables should then be found in the bin/ directory if nothing has gone wrong.
-
-
+Minimisation uses bundled Eigen 5.0.1 and LBFGS++ 0.4.0. The backbone presets use
+smoothed hydrogen bonds. To use the original hydrogen-bond score with pd2_minimise,
+pass `--minimise:bb_pot bb_min_legacy_hbond`.
 
 PD2 ca2main commands:
 
@@ -26,8 +18,3 @@ without minimisation (PD2-min)
 
 with minimisation (PD2+min)
 ./bin/pd2_ca2main  --database ./database/  --ca2main:new_fixed_ca --ca2main:bb_min_steps 500 -i input.pdb -o output.pdb
-
-
-
-
-

@@ -5,9 +5,9 @@ bb_bond	0.05
 bb_bump	100.0
 bb_angle	0.1
 bb_dihedral	0.1
-bb_old_hb_other	1.0
-bb_old_hb_helix	1.0
-bb_old_hb_strand	1.0
+bb_smooth_hb_other	1.0
+bb_smooth_hb_helix	1.0
+bb_smooth_hb_strand	1.0
 
 bond_potential	1.0
 dihedral_restraint	1.0

@@ -32,10 +32,8 @@
 #include <boost/filesystem.hpp>
 #include <boost/filesystem/fstream.hpp>
 #include <boost/thread.hpp>
-#include <boost/timer.hpp>
 #include "utils/options_store.h"
-#include "utils/MersenneTwister.h"
-#include <boost/progress.hpp>
+#include <MersenneTwister.h>
 #include <cstdlib>
 #include <fstream>
 

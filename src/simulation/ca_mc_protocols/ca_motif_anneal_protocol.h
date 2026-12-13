@@ -177,7 +177,7 @@ public:
 		state.step_num++;
 		state.steps_no_update++;
 		//protein->backup_coords();
-		coords_backup = protein->get_all_coords();
+		protein->refresh_coords_backup(coords_backup);
 		state.tries = 0;
 		state.was_big_move = false;
 		state.was_prev_big_move = false;

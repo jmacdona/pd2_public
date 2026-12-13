@@ -14,6 +14,7 @@
 
 #include "pose_meta_interface.h"
 
+#include <stdexcept>
 
 
 using namespace PRODART::UTILS;
@@ -29,7 +30,8 @@ namespace META {
 
 
 
-pose_meta_interface::pose_meta_interface(PRODART::POSE::pose_shared_ptr pose_to_attach){
+pose_meta_interface::pose_meta_interface(PRODART::POSE::pose_shared_ptr pose_to_attach)
+	: go_restraints_set(false){
 
 	this->pose_ = pose_to_attach;
 	pose_->index();
@@ -51,13 +53,76 @@ pose_meta_interface::pose_meta_interface(PRODART::POSE::pose_shared_ptr pose_to_
 
 	move_margin = 2.0;
 
-	this->clear_ca_GO_restraints();
-	go_restraints_set = false;
 	//this->updateBondedPairList(this->bond_list);
 
 
 
 
+}
+
+void pose_meta_interface::add_ca_GO_restraint(int res1_num,
+		int res2_num,
+		upper_lower_bonded_pair_element& ele){
+	if (res1_num > res2_num){
+		std::swap(res1_num, res2_num);
+	}
+
+	const std::size_t residue_count = pose_->get_residue_count();
+	if (res1_num < 0 || static_cast<std::size_t>(res2_num) >= residue_count){
+		std::cerr << "ERROR: pose_meta_interface: can't add add_ca_GO_restraint: sequence numbers not valid" << std::endl;
+		return;
+	}
+
+	const auto at1 = pose_->get_bb_atom(POSE::CA, res1_num);
+	const auto at2 = pose_->get_bb_atom(POSE::CA, res2_num);
+	if (!at1 || !at2){
+		std::cerr << "ERROR: pose_meta_interface: can't add add_ca_GO_restraint: pointers are NULL" << std::endl;
+		return;
+	}
+
+	if (ca_GO_restraint_list.empty()){
+		if (residue_count > ca_GO_restraint_list.max_size() / residue_count){
+			throw std::length_error("pose_meta_interface: C-alpha Go restraint table exceeds maximum size");
+		}
+		upper_lower_bonded_pair_element missing;
+		missing.is_valid = false;
+		ca_GO_restraint_list.resize(residue_count * residue_count, missing);
+	}
+
+	ele.res_num1 = res1_num;
+	ele.res_num2 = res2_num;
+	ele.atom1_ptr = at1;
+	ele.atom2_ptr = at2;
+	ele.atom1 = at1->get_seq_num();
+	ele.atom2 = at2->get_seq_num();
+	ele.dist_sq = (at1->get_coords() - at2->get_coords()).mod_sq();
+	ele.dist = std::sqrt(ele.dist_sq);
+	ele.is_valid = true;
+	const std::size_t index = static_cast<std::size_t>(res1_num) +
+			static_cast<std::size_t>(res2_num) * residue_count;
+	if (index < ca_GO_restraint_list.size()){
+		ca_GO_restraint_list[index] = ele;
+		go_restraints_set = true;
+	}
+	else {
+		std::cerr << "WARNING: pose_meta_interface: add_ca_GO_restraint: index is out of range" << std::endl;
+	}
+
+	if (!at1->isActive() || !at2->isActive()){
+		std::cerr << "WARNING: pose_meta_interface: add_ca_GO_restraint: atoms not active so will have no effect" << std::endl;
+	}
+}
+
+void pose_meta_interface::add_ca_GO_restraint(int res1_num,
+		int res2_num,
+		const double eq_dist_lower,
+		const double eq_dist_upper,
+		const double half_bond_const){
+	upper_lower_bonded_pair_element ele;
+	ele.equilibrium_dist_lower = eq_dist_lower;
+	ele.equilibrium_dist_upper = eq_dist_upper;
+	ele.half_bond_const = half_bond_const;
+	add_ca_GO_restraint(res1_num, res2_num, ele);
 }
 
 void pose_meta_interface::make_update_state_store(){

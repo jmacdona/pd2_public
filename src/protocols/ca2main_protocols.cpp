@@ -163,15 +163,22 @@ bool simple_ca2main(PRODART::POSE::pose_shared_ptr protein, const bool_vector& l
 
 // new ca2main with no CA refinement, minimisation or optimisation
 bool new_ca2main(PRODART::POSE::pose_shared_ptr protein){
+	if (!protein){
+		return false;
+	}
 	cout << "PRODART::PROTOCOLS::CA2MAIN::new_ca2main : running..." << endl;
 
 	cout << "new_ca2main: pose size: " << protein->get_residue_count() << endl;
 	cout << "new_ca2main: number of chains: " << protein->get_chain_count() << endl;
 	add_two_end_ca_atoms_residues(protein);
 	add_two_end_ca_atoms_residues(protein);
-	BB_BUILDER::alphabet_bb_builder_manager::Instance()->build_backbone(protein);
+	const bool rebuilt = !BB_BUILDER::alphabet_bb_builder_manager::Instance()->build_backbone(protein).empty();
 	delete_two_end_residues(protein);
 	delete_two_end_residues(protein);
+	if (!rebuilt){
+		cerr << "new_ca2main: no backbone atoms could be rebuilt" << endl;
+		return false;
+	}
 	PRODART::POSE::META::ca_pose_meta::inactivate_pseudo_NO(protein);
 	cout << "PRODART::PROTOCOLS::CA2MAIN::new_ca2main : done." << endl;
 
@@ -180,7 +187,10 @@ bool new_ca2main(PRODART::POSE::pose_shared_ptr protein){
 
 bool new_ca2main(PRODART::POSE::pose_shared_ptr protein, const bool_vector& loop_mask){
 
-	cerr << "\nnew_ca2main: warning: this routine MAY BE BUGGY but seems to be ok so far\n" << endl;
+	if (!protein || loop_mask.size() != static_cast<std::size_t>(protein->get_residue_count())){
+		cerr << "new_ca2main: loop mask length must match the pose" << endl;
+		return false;
+	}
 
 	int_vector starts, ends;
 	bool inEle = false;
@@ -223,18 +233,23 @@ bool new_ca2main(PRODART::POSE::pose_shared_ptr protein, const bool_vector& loop
 	PRINT_EXPR(loop_mask.size());
 	PRINT_EXPR(protein->get_residue_count());
 
-	for (unsigned int i = 0; i < starts.size(); i++){
-		cerr << "internal: " << starts[i] << "\t"
-				<< ends[i] << "\t"
-				<< endl;
-		cerr << "pdb: " << protein->get_residue(starts[i])->get_trimmed_pdb_residue_index() << "\t"
-				<< protein->get_residue(ends[i])->get_trimmed_pdb_residue_index() << "\t"
-				<< endl;
-		BB_BUILDER::alphabet_bb_builder_manager::Instance()->build_peptide_bonds(starts[i], ends[i], protein);
-
+	if (!starts.empty()){
+		const BB_BUILDER::const_alphabet_bb_builder_manager_shared_ptr builder = BB_BUILDER::alphabet_bb_builder_manager::Instance();
+		for (std::size_t i = 0; i < starts.size(); i++){
+			if (!builder->can_build_peptide_bonds(starts[i], ends[i], protein)){
+				cerr << "new_ca2main: cannot fit centered C-alpha fragments for peptide bonds from residue "
+						<< starts[i] << " to " << ends[i] << " (zero-based indices)" << endl;
+				return false;
+			}
+		}
+		for (std::size_t i = 0; i < starts.size(); i++){
+			if (builder->build_peptide_bonds(starts[i], ends[i], protein).empty()){
+				cerr << "new_ca2main: no usable fragment for peptide bonds from residue "
+						<< starts[i] << " to " << ends[i] << " (zero-based indices)" << endl;
+				return false;
+			}
+		}
 	}
-
-	//cerr << "\nnew_ca2main: warning: this routine MAY BE BUGGY but seems to be ok so far\n" << endl;
 
 	PRODART::POSE::META::ca_pose_meta::inactivate_pseudo_NO(protein);
 	return true;
@@ -245,8 +260,7 @@ bool simple_ca2main_minimise(PRODART::POSE::pose_shared_ptr protein,
 		const unsigned long min_steps,
 		const std::string bb_min_potentials_weight_set){
 	simple_ca2main(protein);
-	bb_minimise(protein, bb_min_potentials_weight_set, min_steps);
-	return true;
+	return bb_minimise(protein, bb_min_potentials_weight_set, min_steps);
 }
 
 
@@ -256,8 +270,7 @@ bool simple_ca2main_minimise(PRODART::POSE::pose_shared_ptr protein,
 		const unsigned long min_steps,
 		PRODART::POSE::POTENTIALS::potentials_container_shared_ptr bb_min_pot){
 	simple_ca2main(protein, loop_mask);
-	bb_minimise(protein, loop_mask, bb_min_pot, min_steps);
-	return true;
+	return bb_minimise(protein, loop_mask, bb_min_pot, min_steps);
 }
 
 //  ca2main with minimisation
@@ -265,35 +278,31 @@ bool new_ca2main_minimise(PRODART::POSE::pose_shared_ptr protein,
 		const bool_vector& loop_mask,
 		const unsigned long min_steps,
 		PRODART::POSE::POTENTIALS::potentials_container_shared_ptr bb_min_pot){
-	new_ca2main(protein, loop_mask);
-	bb_minimise(protein, loop_mask, bb_min_pot, min_steps);
-	return true;
+	if (!new_ca2main(protein, loop_mask)) return false;
+	return bb_minimise(protein, loop_mask, bb_min_pot, min_steps);
 }
 
 // alphabet ca2main with minimisation
 bool new_ca2main_minimise(PRODART::POSE::pose_shared_ptr protein,
 		const unsigned long min_steps,
 		const std::string bb_min_pot){
-	new_ca2main(protein);
-	bb_minimise(protein, bb_min_pot, min_steps);
-	return true;
+	if (!new_ca2main(protein)) return false;
+	return bb_minimise(protein, bb_min_pot, min_steps);
 }
 
 bool new_ca2main_minimise_fixed_ca(PRODART::POSE::pose_shared_ptr protein,
 		const unsigned long min_steps,
 		const std::string bb_min_pot){
-	new_ca2main(protein);
-	bb_minimise_fixed_ca(protein, bb_min_pot, min_steps);
-	return true;
+	if (!new_ca2main(protein)) return false;
+	return bb_minimise_fixed_ca(protein, bb_min_pot, min_steps);
 }
 
 bool new_ca2main_minimise_fixed_ca(PRODART::POSE::pose_shared_ptr protein,
 		const bool_vector& loop_mask,
 		const unsigned long min_steps,
 		const std::string bb_min_pot){
-	new_ca2main(protein, loop_mask);
-	bb_minimise_fixed_ca(protein, loop_mask, bb_min_pot, min_steps);
-	return true;
+	if (!new_ca2main(protein, loop_mask)) return false;
+	return bb_minimise_fixed_ca(protein, loop_mask, bb_min_pot, min_steps);
 }
 
 bool simple_ca2main_minimise_fixed_ca(PRODART::POSE::pose_shared_ptr protein,
@@ -301,17 +310,15 @@ bool simple_ca2main_minimise_fixed_ca(PRODART::POSE::pose_shared_ptr protein,
 		const unsigned long min_steps,
 		const std::string bb_min_pot){
 	simple_ca2main(protein, loop_mask);
-	bb_minimise_fixed_ca(protein, loop_mask, bb_min_pot, min_steps);
-	return true;
+	return bb_minimise_fixed_ca(protein, loop_mask, bb_min_pot, min_steps);
 }
 
 bool new_ca2main_minimise(PRODART::POSE::pose_shared_ptr protein,
 		const bool_vector& loop_mask,
 		const unsigned long min_steps,
 		const std::string bb_min_potentials_weight_set){
-	new_ca2main(protein, loop_mask);
-	bb_minimise(protein, loop_mask, bb_min_potentials_weight_set, min_steps);
-	return true;
+	if (!new_ca2main(protein, loop_mask)) return false;
+	return bb_minimise(protein, loop_mask, bb_min_potentials_weight_set, min_steps);
 }
 
 // simple ca2main with no CA refinement, minimisation or optimisation
@@ -320,8 +327,7 @@ bool simple_ca2main_minimise(PRODART::POSE::pose_shared_ptr protein,
 		const unsigned long min_steps,
 		const std::string bb_min_potentials_weight_set){
 	simple_ca2main(protein, loop_mask);
-	bb_minimise(protein, loop_mask, bb_min_potentials_weight_set, min_steps);
-	return true;
+	return bb_minimise(protein, loop_mask, bb_min_potentials_weight_set, min_steps);
 }
 
 bool bb_minimise(PRODART::POSE::pose_shared_ptr protein,
@@ -1506,7 +1512,7 @@ bool simple_ca2main_secs_indep_refine_minimise(PRODART::POSE::pose_shared_ptr pr
 	bool_vector loop_mask = make_residue_loop_mask(secs);
 
 	LOOP::run_ca_loop_anneal(protein, loop_mask, "ca_default", 50, 10000, 100000, 0.1, 1.2);
-	new_ca2main_minimise(protein, loop_mask, 500, "bb_min_default");
+	if (result) result = new_ca2main_minimise(protein, loop_mask, 500, "bb_min_default");
 
 	for (int i = 0; i < min_cycles; i++){
 		if (result) result = bb_minimise(protein, "bb_min_default_no_rst", min_steps / 10);
@@ -1537,6 +1543,9 @@ bool alphabet_ca2main_fixed_ca_minimise(PRODART::POSE::pose_shared_ptr protein,
 		const PRODART::POSE::BB_BUILDER::alphabet_bb_builder_shared_ptr bbb,
 		const unsigned long min_steps,
 		const std::string bb_min_potentials_weight_set){
+	if (!protein || !bbb){
+		return false;
+	}
 
 	const double res_b_fact = 1.0;
 
@@ -1563,6 +1572,10 @@ bool alphabet_ca2main_fixed_ca_minimise(PRODART::POSE::pose_shared_ptr protein,
 
 	CA2MAIN::delete_two_end_residues(protein);
 	CA2MAIN::delete_two_end_residues(protein);
+	if (added_atoms.empty()){
+		cerr << "alphabet_ca2main: no backbone atoms could be rebuilt" << endl;
+		return false;
+	}
 
 	std::vector<boost::weak_ptr<POSE::atom> > weak_added_atoms;
 
@@ -1598,8 +1611,9 @@ bool alphabet_ca2main_fixed_ca_minimise(PRODART::POSE::pose_shared_ptr protein,
 		minimiser_interface_shared_ptr min_sim =  new_minimiser(bb_min_pot, atom_selection);
 		min_sim->set_steps(min_steps);
 
-		//const bool result =
-		min_sim->make_move(bb_meta);
+		if (!min_sim->make_move(bb_meta)){
+			return false;
+		}
 
 		bb_min_pot->get_energy(bb_meta,enrg_map);
 		enrg_map.print_headers(cout);
